@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { SELF, WT_HOME } from './env.ts';
-import { derivedData, emuSerial, purgeDevices, upEmu, upSim } from './devices.ts';
+import { derivedData, emuSerial, purgeDevices, removePortFile, upEmu, upSim } from './devices.ts';
 import { summary } from './inspect.ts';
 import { baseSync } from './base.ts';
 import { stopLeftovers } from './procs.ts';
@@ -209,6 +209,7 @@ export function cmdDown(name?: string, quiet = false) {
   del(w.name, 'up.pid', 'shares', 'share.pid');
   baseSync(profileFor(w.repo));
   const u = get(w.name, 'sim');
+  if (u) removePortFile(profileFor(w.repo, w.path).mobile, u);
   if (u && ok('xcrun', ['simctl', 'shutdown', u])) tell(`${w.name}: shut down simulator`);
   if (get(w.name, 'emu')) {
     const s = emuSerial(w.name);

@@ -16,6 +16,8 @@ export interface ServiceState {
   from?: 'base' | 'own';
   // a server: running, starting, crashed or stopped; a device: what it reports, or off
   state: string;
+  // a simulator's udid
+  udid?: string;
 }
 
 // a worktree's services with their state, and the simulator and emulator. device names the
@@ -29,7 +31,7 @@ export function serviceStates(n: string, isListening: Listening = listening, dev
   for (const s of servicesOf(rp, get(n, 'profiles'))) {
     const svc = rp.services[s];
     if (svc?.device) {
-      out.push({ name: s, state: device(svc.device) });
+      out.push({ name: s, state: device(svc.device), ...(svc.device === 'sim' && get(n, 'sim') ? { udid: get(n, 'sim') } : {}) });
       continue;
     }
     if (!k || !svc) continue;

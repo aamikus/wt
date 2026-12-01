@@ -57,6 +57,8 @@ export interface Mobile {
   reverse: string[];
   // a bash script that signs the app in on a new device, given the device as $1 and sim or emu as $2
   login?: string;
+  // where the app's tools look for the metro port of an iOS simulator, with {udid} for the simulator
+  metroPortFile?: string;
 }
 
 export interface RepoProfile {

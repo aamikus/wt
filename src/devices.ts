@@ -1,7 +1,7 @@
-import { existsSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { SELF, WT_HOME } from './env.ts';
-import { portOf, type Mobile, type RepoProfile } from './profile.ts';
+import { portOf, profileFor, type Mobile, type RepoProfile } from './profile.ts';
 import { del, get, has, put } from './state.ts';
 import { winState } from './tmux.ts';
 import { taskText, turboLog } from './turbolog.ts';
@@ -159,8 +159,25 @@ export function openUrl(m: Mobile, device: string, url: string) {
   return ok('xcrun', ['simctl', 'openurl', device, url]);
 }
 
-export const openApp = (m: Mobile, device: string, port: number) =>
-  openUrl(m, device, `${m.scheme}://expo-development-client/?url=http%3A%2F%2Flocalhost%3A${port}`);
+const portFile = (m: Mobile, udid: string) => m.metroPortFile?.replace('{udid}', udid);
+
+export function removePortFile(m: Mobile | undefined, udid: string) {
+  const f = m && portFile(m, udid);
+  if (!f) return;
+  rmSync(f, { force: true });
+  try {
+    rmdirSync(dirname(f));
+  } catch {}
+}
+
+export function openApp(m: Mobile, device: string, port: number) {
+  const f = device.startsWith('emulator-') ? undefined : portFile(m, device);
+  if (f) {
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, String(port));
+  }
+  return openUrl(m, device, `${m.scheme}://expo-development-client/?url=http%3A%2F%2Flocalhost%3A${port}`);
+}
 
 async function metroUp(port: number) {
   try {
@@ -290,6 +307,8 @@ export function purgeDevices(n: string) {
   const paths: string[] = [];
   const u = get(n, 'sim');
   if (u) {
+    const repo = get(n, 'repo');
+    removePortFile(repo ? profileFor(repo, get(n, 'path') || repo).mobile : undefined, u);
     capture('xcrun', ['simctl', 'shutdown', u]);
     capture('xcrun', ['simctl', 'delete', u]);
   }

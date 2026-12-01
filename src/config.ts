@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { HOME } from './env.ts';
 import { managed, writeEnv } from './envfiles.ts';
 import type { Mobile, Ports, RepoProfile, Service } from './profile.ts';
-import { capture, lines, run, say, shq } from './util.ts';
+import { capture, die, lines, run, say, shq } from './util.ts';
 import type { Wt } from './worktree.ts';
 
 interface ServiceConfig {
@@ -167,6 +167,7 @@ export function fromConfig(name: string, c: RepoConfig, configDir: string, repo?
   const turbo = !!repo && ['turbo.json', 'turbo.jsonc'].some((f) => existsSync(join(repo, f)));
   const services = Object.fromEntries(Object.entries(c.services ?? {}).map(([k, s]) => [k, service(k, s, configDir)]));
   const m = c.mobile;
+  if (m?.metroPortFile && !m.metroPortFile.includes('{udid}')) die(`${name}: mobile.metroPortFile needs {udid}`);
   return {
     name,
     repo,

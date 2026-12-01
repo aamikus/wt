@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configRepo, fromConfig, remoteId } from '../src/config.ts';
+import { openApp, removePortFile } from '../src/devices.ts';
 import { writeEnv } from '../src/envfiles.ts';
 import { profileFor, registry, worktreePorts } from '../src/profile.ts';
 
@@ -95,4 +96,38 @@ test('a remote matches the checkout whose origin it names, in any url form', () 
   expect(configRepo({ remote: 'acme/shop' }, [other, mine])).toBe(mine);
   expect(configRepo({ remote: 'github.com/acme/shop' }, [other, mine])).toBe(mine);
   expect(configRepo({ remote: 'acme/missing' }, [other, mine])).toBeUndefined();
+});
+
+const mobile = (extra: string) => `
+[mobile]
+appId = "com.shop"
+scheme = "shop"
+appDir = "apps/web"
+iosApp = "Shop"
+device = "iPhone"
+avdImage = "img"
+avdDevice = "pixel"
+metro = "web"
+prebuild = { ios = "a", android = "b" }
+${extra}`;
+
+test('mobile.metroPortFile is kept and must name the simulator', () => {
+  const r = repo();
+  expect(load(r, mobile('metroPortFile = "/tmp/shop-{udid}/port"')).mobile?.metroPortFile).toBe('/tmp/shop-{udid}/port');
+  expect(load(r, mobile('')).mobile?.metroPortFile).toBeUndefined();
+  expect(() => load(r, mobile('metroPortFile = "/tmp/shop/port"'))).toThrow('needs {udid}');
+});
+
+test('the metro port file is written for an iOS simulator on open and removed with its empty directory', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wt-port-'));
+  const m = { scheme: 'shop', appId: 'com.shop', metroPortFile: join(dir, 'sim-{udid}/port') } as never;
+  openApp(m, 'UDID-1', 8083);
+  expect(readFileSync(join(dir, 'sim-UDID-1/port'), 'utf8')).toBe('8083');
+  openApp(m, 'emulator-5554', 8084);
+  expect(readdirSync(dir)).toEqual(['sim-UDID-1']);
+  mkdirSync(join(dir, 'sim-UDID-2'));
+  writeFileSync(join(dir, 'sim-UDID-2/port'), '8090');
+  removePortFile(m, 'UDID-1');
+  expect(readdirSync(dir)).toEqual(['sim-UDID-2']);
+  expect(readFileSync(join(dir, 'sim-UDID-2/port'), 'utf8')).toBe('8090');
 });
