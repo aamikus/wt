@@ -84,7 +84,7 @@ setup = "pnpm -F @shop/web codegen" # once per worktree, before web first starts
 
 ### Shared services
 
-A heavy backend shouldn't run once per worktree. With `base = true`, wt keeps a checkout of the default branch at `<repo>/.claude/worktrees/.wt-base` and runs every service that has a `health` path there, once. Each worktree's port for that service is a small proxy to the base. When the worktree changes the service or a package it depends on (its `git diff` against the merge-base, through Turbo's package graph), wt starts the worktree's own instance and the proxy switches to it once its health check passes. `wt up api` starts one right away. The base follows the default branch and stops when no worktree uses it.
+A heavy backend shouldn't run once per worktree. With `base = true`, wt keeps a checkout of the default branch at `<repo>/.claude/worktrees/.wt-base` and runs every service that has a `health` path there, once. Each worktree's port for that service is a small proxy to the base. When the worktree changes the service or a package it depends on (files that differ from both the merge-base and the default branch, plus untracked ones, through Turbo's package graph), wt starts the worktree's own instance and the proxy switches to it once its health check passes. `wt up api` starts one right away. The base follows the default branch and stops when no worktree uses it.
 
 ## Claude Code hooks (optional)
 

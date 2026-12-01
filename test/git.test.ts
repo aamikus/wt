@@ -9,6 +9,7 @@ import type { WorktreeEntry } from '../src/inspect.ts';
 import { field, payload } from '../src/hooks.ts';
 import { upRequest } from '../src/up.ts';
 import { completions } from '../src/complete.ts';
+import { changedFiles } from '../src/turbo.ts';
 
 // real paths, as git and desktop sessions report them
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'wt-git-')));
@@ -155,6 +156,61 @@ describe('clean', () => {
     expect(existsSync(facts.derived![1].dir)).toBe(true);
     expect(locks()).toEqual([]);
   }, 20_000);
+});
+
+describe('changed files', () => {
+  const save = (cwd: string, files: Record<string, string>) => {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(join(cwd, f, '..'), { recursive: true });
+      writeFileSync(join(cwd, f), text);
+    }
+  };
+  const record = (cwd: string, files: Record<string, string>) => {
+    save(cwd, files);
+    git(cwd, 'add', ...Object.keys(files));
+    git(cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'change');
+  };
+  const changed = async (cwd: string) =>
+    (await changedFiles(cwd, git(cwd, 'merge-base', 'HEAD', 'origin/main'), 'origin/main'))?.sort();
+
+  // a branch and a pushed main that both changed apps/mobile/shared since they parted
+  function diverged() {
+    const r = repo();
+    record(r, { 'apps/mobile/shared': 'base' });
+    git(r, 'push', '-q', 'origin', 'main');
+    const p = worktree(r, 'feature');
+    record(p, { 'apps/mobile/x': 'branch', 'apps/mobile/shared': 'branch' });
+    record(r, { 'apps/backend/y': 'main', 'apps/mobile/shared': 'main' });
+    git(r, 'push', '-q', 'origin', 'main');
+    return p;
+  }
+
+  const conflict = (p: string) => {
+    expect(() => git(p, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', 'origin/main')).toThrow();
+    expect(git(p, 'diff', '--name-only', '--diff-filter=U')).toBe('apps/mobile/shared');
+  };
+
+  test("a merge stopped on conflicts does not count main's files as the branch's", async () => {
+    const p = diverged();
+    conflict(p);
+    expect(await changed(p)).toEqual(['apps/mobile/shared', 'apps/mobile/x']);
+  });
+
+  test('a file both sides changed counts while its resolution differs from main', async () => {
+    const p = diverged();
+    conflict(p);
+    save(p, { 'apps/mobile/shared': 'both' });
+    git(p, 'add', 'apps/mobile/shared');
+    expect(await changed(p)).toEqual(['apps/mobile/shared', 'apps/mobile/x']);
+    git(p, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'merge');
+    expect(await changed(p)).toEqual(['apps/mobile/shared', 'apps/mobile/x']);
+  });
+
+  test('without a merge, committed, uncommitted and untracked branch edits count and unmerged main changes do not', async () => {
+    const p = diverged();
+    save(p, { 'apps/mobile/x': 'edited', base: 'edited', 'apps/mobile/new': 'untracked' });
+    expect(await changed(p)).toEqual(['apps/mobile/new', 'apps/mobile/shared', 'apps/mobile/x', 'base']);
+  });
 });
 
 describe('desktop sessions', () => {

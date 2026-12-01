@@ -82,7 +82,7 @@ export async function cmdShare(name: string): Promise<never> {
       mb = capture('git', ['merge-base', 'HEAD', ref], { cwd: w.path }).stdout.trim();
       const pending = svcs.filter((s) => !own.includes(s));
       if (pending.length) {
-        const changed = mb ? await affected(w.path, mb) : undefined;
+        const changed = mb ? await affected(w.path, mb, ref) : undefined;
         const why = changed ? `changed since ${mb.slice(0, 9)}` : mb ? 'turbo could not tell what changed' : `no merge-base with ${ref}`;
         for (const s of pending) {
           if (changed && !changed.includes(rp.services[s]!.pkg!)) continue;

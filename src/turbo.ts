@@ -54,16 +54,24 @@ export function touched(files: string[], pkgs: Pkg[]): string[] | 'all' {
   return [...out];
 }
 
-// every package changed since ref, committed or not, and every package that depends on one
-export async function affected(dir: string, ref: string) {
-  const [diff, untracked, ls] = await Promise.all([
+// tracked files differing from both mb and ref, as a pending merge holds ref's content that HEAD lacks, plus untracked ones
+export async function changedFiles(dir: string, mb: string, ref: string) {
+  const [sinceMb, fromRef, untracked] = await Promise.all([
+    exec('git', ['diff', '--name-only', '--no-renames', mb], { cwd: dir }),
     exec('git', ['diff', '--name-only', '--no-renames', ref], { cwd: dir }),
     exec('git', ['ls-files', '--others', '--exclude-standard'], { cwd: dir }),
-    turboJson<{ packages: { items: Pkg[] } }>(dir, ['ls', '--output=json']),
   ]);
-  if (diff.code || untracked.code || !ls) return;
+  if (sinceMb.code || fromRef.code || untracked.code) return;
+  const differs = new Set(lines(fromRef.stdout));
+  return [...lines(sinceMb.stdout).filter((f) => differs.has(f)), ...lines(untracked.stdout)];
+}
+
+// every package changed since mb, committed or not, and every package that depends on one
+export async function affected(dir: string, mb: string, ref: string) {
+  const [files, ls] = await Promise.all([changedFiles(dir, mb, ref), turboJson<{ packages: { items: Pkg[] } }>(dir, ['ls', '--output=json'])]);
+  if (!files || !ls) return;
   const pkgs = ls.packages.items;
-  const hit = touched([...lines(diff.stdout), ...lines(untracked.stdout)], pkgs);
+  const hit = touched(files, pkgs);
   if (hit === 'all') return pkgs.map((p) => p.name);
   if (!hit.length) return [];
   const deps = await turboJson<{ packages: { items: Pkg[] } }>(dir, ['ls', ...hit.map((n) => `--filter=...${n}`), '--output=json']);
