@@ -1,10 +1,10 @@
 // per-worktree dev environments for the git worktrees of any
 // repo. a worktree's profiles decide what runs; each worktree gets its own ports and tmux
-// session. a repo profile in profiles/<name>/index.ts adds services, devices and setup steps
+// session. a repo config in ~/.config/wt/repos/<name>.toml adds services, devices and setup steps
 import { cmdBuild } from './build.ts';
 import { CORE } from './env.ts';
 import { clean, stdio } from './clean.ts';
-import { cmdAttach, cmdGrid, cmdLogs, cmdOpen, cmdOpenUrl, cmdPath, cmdRestart } from './commands.ts';
+import { cmdAttach, cmdLogs, cmdOpen, cmdOpenUrl, cmdPath, cmdRestart } from './commands.ts';
 import { cmdComplete } from './complete.ts';
 import { hookCreate, hookPrompt, hookRemove, hookSessionStart } from './hooks.ts';
 import { cmdIdle } from './idle.ts';
@@ -35,7 +35,6 @@ function usage() {
   logs <service> [-f]   print or follow one task's output; services: ${allServiceNames().join(' ')}, all, up, share
   restart               restart the worktree's runs
   open                  reopen the app on the worktree's simulator and emulator, pointed at its metro
-  grid                  a new iterm window with one pane attached to each running worktree (up to 4)
   build [android]       build and cache the ios (or android) dev client for the worktree's fingerprint
   build --remote        build the ios dev client on WT_REMOTE and cache it here
   remote <command>...   run a command on WT_REMOTE against the worktree, uncommitted changes included
@@ -94,8 +93,6 @@ async function main(argv: string[]): Promise<number> {
       return cmdRestart(a);
     case 'open':
       return cmdOpen(a[0]);
-    case 'grid':
-      return cmdGrid();
     case 'build':
       return cmdBuild(a);
     case 'remote':

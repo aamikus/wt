@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { clean, type Facts, type Io } from '../src/clean.ts';
-import { readSessions, sessionDirs } from '../src/procs.ts';
 import { registry, type RepoProfile } from '../src/profile.ts';
 import type { WorktreeEntry } from '../src/inspect.ts';
 import { field, payload } from '../src/hooks.ts';
@@ -213,35 +212,6 @@ describe('changed files', () => {
   });
 });
 
-describe('desktop sessions', () => {
-  test('archived ones are skipped, branches gathered, a broken file refuses', () => {
-    const d = tmp();
-    mkdirSync(join(d, 'x'));
-    writeFileSync(
-      join(d, 'x/local_1.json'),
-      JSON.stringify({ title: 'a', cwd: '/w/a', branch: 'b1', writtenBranches: ['b2'], shellFolders: ['/w/b'], lastActivityAt: 5000, lastFocusedAt: 9000 }),
-    );
-    writeFileSync(join(d, 'local_2.json'), JSON.stringify({ title: 'z', cwd: '/w/z', isArchived: true }));
-    expect(readSessions([d])).toEqual([{ title: 'a', cwd: '/w/a', branches: ['b1', 'b2'], folders: ['/w/b'], active: 9 }]);
-    writeFileSync(join(d, 'local_3.json'), '{');
-    expect(readSessions([d])).toBeUndefined();
-    expect(readSessions([])).toEqual([]);
-  });
-  test('every claude app profile keeps its own sessions, and they are read together', () => {
-    const home = tmp();
-    const app = join(home, 'Library/Application Support');
-    for (const p of ['Claude-Work', 'Claude-Personal']) {
-      mkdirSync(join(app, p, 'claude-code-sessions'), { recursive: true });
-      writeFileSync(join(app, p, 'claude-code-sessions/local_1.json'), JSON.stringify({ title: p, cwd: `/w/${p}` }));
-    }
-    mkdirSync(join(app, 'Claude-Cache'));
-    const dirs = sessionDirs(home);
-    expect(dirs.sort()).toEqual([join(app, 'Claude-Personal/claude-code-sessions'), join(app, 'Claude-Work/claude-code-sessions')]);
-    expect(readSessions(dirs)?.map((s) => s.title).sort()).toEqual(['Claude-Personal', 'Claude-Work']);
-    expect(sessionDirs(join(home, 'absent'))).toEqual([]);
-  });
-});
-
 describe('hooks', () => {
   const main = join(import.meta.dir, '../src/main.ts');
   const hook = (event: string, input: object) =>
@@ -381,19 +351,6 @@ describe('discovery', () => {
     expect(data.bases).toEqual([]);
   }, 20_000);
 
-  test('the main checkout is not listed as a worktree', () => {
-    const { r } = foreign('disc-main');
-    expect(section(wt(r, 'ls').out, r)).toEqual(['disc-main - - not set up']);
-  });
-
-  test('path resolves a foreign worktree by name, and from a directory inside it', () => {
-    const { r, p } = foreign('disc-path');
-    expect(wt(r, 'path', 'disc-path').out).toBe(`${p}\n`);
-    mkdirSync(join(p, 'sub'));
-    expect(wt(join(p, 'sub'), 'path').out).toBe(`${p}\n`);
-    expect(wt(tmp(), 'path', 'disc-path').out).toBe(`${p}\n`);
-  });
-
   test('the main checkout resolves from inside it, a non-repo does not', () => {
     const { r } = foreign('disc-none');
     expect(wt(r, 'path').out).toBe(`${r}\n`);
@@ -416,6 +373,7 @@ describe('discovery', () => {
     expect(new Set(entries.map((w) => w.name)).size).toBe(2);
     expect(wt(r, 'ls').out).toContain('feature/first');
     expect(wt(r, 'path', 'feature/second').out).toBe(`${second}\n`);
+    expect(wt(tmp(), 'path', 'feature/second').out).toBe(`${second}\n`);
     mkdirSync(join(first, 'nested'));
     expect(wt(join(first, 'nested'), 'path').out).toBe(`${first}\n`);
     expect(wt(r, 'path', 'apps').code).toBe(1);

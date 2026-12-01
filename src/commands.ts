@@ -4,10 +4,10 @@ import { WT_HOME } from './env.ts';
 import { boot, emuBoot, emuReverse, openApp, openUrl } from './devices.ts';
 import { allServiceNames, appWindow, portOf, profileFor, servicesOf, shareable } from './profile.ts';
 import { words } from './runs.ts';
-import { get, names, touch } from './state.ts';
+import { get, touch } from './state.ts';
 import { sessAlive, target, tmux, winState } from './tmux.ts';
 import { followTask, taskText, turboLog } from './turbolog.ts';
-import { capture, die, interactive, out, say } from './util.ts';
+import { die, interactive, out, say } from './util.ts';
 import { checkoutAt, findWorktree, resolve, type Wt } from './worktree.ts';
 
 // splits args into a worktree and one keyword from an allowed set
@@ -138,37 +138,4 @@ export function cmdOpenUrl(device?: string, url?: string) {
   const w = resolve();
   const m = profileFor(w.repo, w.path).mobile ?? die(`${w.repo} has no mobile config`);
   return openUrl(m, device, url) ? 0 : 1;
-}
-
-const GRID = `on run argv
-  tell application "iTerm2"
-    set w to (create window with default profile)
-    set zoomed of w to true
-    set a to current session of w
-    set panes to {a}
-    if (count of argv) > 1 then
-      tell a to set b to (split vertically with default profile)
-      set end of panes to b
-    end if
-    if (count of argv) > 2 then
-      tell a to set c to (split horizontally with default profile)
-      set end of panes to c
-    end if
-    if (count of argv) > 3 then
-      tell b to set d to (split horizontally with default profile)
-      set end of panes to d
-    end if
-    repeat with i from 1 to count of argv
-      tell item i of panes to write text "wt attach " & item i of argv
-    end repeat
-  end tell
-end run`;
-
-// panes fill top-left, top-right, bottom-left, bottom-right
-export function cmdGrid() {
-  if (process.platform !== 'darwin') die('grid needs iTerm2 on macOS');
-  const sessions = names().filter((n) => sessAlive(n));
-  if (!sessions.length) die('no worktree has a tmux session, run wt up');
-  capture('osascript', ['-', ...sessions.slice(0, 4)], { input: GRID });
-  return 0;
 }

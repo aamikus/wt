@@ -14,6 +14,7 @@ import { idleMinutes, sessionAt, tick } from '../src/idle.ts';
 import { foreignDeps } from '../src/devices.ts';
 import { purge } from '../src/up.ts';
 import { table } from '../src/inspect.ts';
+import { readSessions, sessionDirs } from '../src/procs.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'wt-'));
 
@@ -256,5 +257,34 @@ describe('purge', () => {
     purge(join(root, 'a/fix-ci'));
     expect(existsSync(join(WT_HOME, 'fix-ci'))).toBe(false);
     expect(() => purge('fix-ci')).toThrow(Die);
+  });
+});
+
+describe('desktop sessions', () => {
+  test('archived ones are skipped, branches gathered, a broken file refuses', () => {
+    const d = tmp();
+    mkdirSync(join(d, 'x'));
+    writeFileSync(
+      join(d, 'x/local_1.json'),
+      JSON.stringify({ title: 'a', cwd: '/w/a', branch: 'b1', writtenBranches: ['b2'], shellFolders: ['/w/b'], lastActivityAt: 5000, lastFocusedAt: 9000 }),
+    );
+    writeFileSync(join(d, 'local_2.json'), JSON.stringify({ title: 'z', cwd: '/w/z', isArchived: true }));
+    expect(readSessions([d])).toEqual([{ title: 'a', cwd: '/w/a', branches: ['b1', 'b2'], folders: ['/w/b'], active: 9 }]);
+    writeFileSync(join(d, 'local_3.json'), '{');
+    expect(readSessions([d])).toBeUndefined();
+    expect(readSessions([])).toEqual([]);
+  });
+  test('every claude app profile keeps its own sessions, and they are read together', () => {
+    const home = tmp();
+    const app = join(home, 'Library/Application Support');
+    for (const p of ['Claude-Work', 'Claude-Personal']) {
+      mkdirSync(join(app, p, 'claude-code-sessions'), { recursive: true });
+      writeFileSync(join(app, p, 'claude-code-sessions/local_1.json'), JSON.stringify({ title: p, cwd: `/w/${p}` }));
+    }
+    mkdirSync(join(app, 'Claude-Cache'));
+    const dirs = sessionDirs(home);
+    expect(dirs.sort()).toEqual([join(app, 'Claude-Personal/claude-code-sessions'), join(app, 'Claude-Work/claude-code-sessions')]);
+    expect(readSessions(dirs)?.map((s) => s.title).sort()).toEqual(['Claude-Personal', 'Claude-Work']);
+    expect(sessionDirs(join(home, 'absent'))).toEqual([]);
   });
 });

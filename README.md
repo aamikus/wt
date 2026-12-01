@@ -41,6 +41,9 @@ Commands act on the worktree containing the current directory, or on a named one
 | `wt attach [<service>]`        | open the worktree's tmux session                                        |
 | `wt cd` / `wt path`            | cd into / print the worktree's directory                                |
 | `wt clean [<name>...] [--yes]` | report, or remove, merged worktrees and branches and their leftovers    |
+| `wt open`                      | reopen the app on the worktree's simulator and emulator (`[mobile]`)    |
+| `wt build [android]`           | build and cache the iOS (or Android) dev client (`[mobile]`)            |
+| `wt build --remote`            | build the iOS dev client on `WT_REMOTE`, see below                      |
 | `wt remote <command>...`       | run a command on `WT_REMOTE` against the worktree, see below            |
 
 ## How it works
@@ -81,7 +84,37 @@ setup = "pnpm -F @shop/web codegen" # once per worktree, before web first starts
 - **`files`** sets keys in env files for apps that ignore their process environment: a missing or wt-written file is written whole, any other file only gets those keys replaced.
 - **`command`** replaces the inferred `dev` script. `setup` entries and `command` are bash, so multi-line `'''` strings keep a repo's scripts in the file. `copy` (default `["**/.env*"]`) and `install = false` change setup.
 - In a **Turbo repo**, configured services without a web server run together in one `turbo run dev`, so shared packages' watchers run once.
-- **`[mobile]`** runs an Expo dev client per worktree on its own iOS simulator and Android emulator (macOS); see `Mobile` in `src/profile.ts`. Its `login` script gets the device and `sim` or `emu` and can open a sign-in link with `wt _open-url "$1" <url>`.
+
+### Mobile
+
+`[mobile]` runs an Expo dev client per worktree on its own iOS simulator and Android emulator (macOS). wt builds the client once per native fingerprint in a builder checkout, caches it, and opens it on the worktree's devices pointed at the worktree's metro.
+
+```toml
+[mobile]
+appId = "com.acme.shop"             # bundle id / application id
+scheme = "shop"                     # the app's url scheme
+appDir = "apps/mobile"
+iosApp = "Shop"                     # xcode workspace, scheme and product name
+metro = "mobile"                    # the service that runs metro
+device = "iPhone 16"                # simulator device type
+avdImage = "system-images;android-35;google_apis;arm64-v8a"
+avdDevice = "pixel_8"
+prebuild = { ios = "npx expo prebuild -p ios", android = "npx expo prebuild -p android" }
+reverse = ["api"]                   # services the emulator reaches through adb reverse
+login = "./scripts/login.sh"        # optional; signs a new device in
+metroPortFile = "/tmp/shop-{udid}/metro-port" # optional; where the app's tools find a simulator's metro port
+
+[services.sim]
+device = "sim"                      # a profile that lists it gets a simulator
+
+[services.emu]
+device = "emu"
+
+[profiles]
+mobile = ["api", "mobile", "sim", "emu"]
+```
+
+The `login` script gets the device as `$1` and `sim` or `emu` as `$2`, and can open a sign-in link with `wt _open-url "$1" <url>`. Optional keys also set the simulator template name (`template`), the client cache (`cache`), the builder checkout (`builder`), its DerivedData (`derived`) and the commands it runs after syncing a worktree (`builderSetup`, default: install).
 
 ### Shared services
 

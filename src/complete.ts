@@ -3,7 +3,7 @@ import { SHELLS } from './shell.ts';
 import { out } from './util.ts';
 import { knownRepos, repoHere, worktreeAt, worktreesOf, type Wt } from './worktree.ts';
 
-const COMMANDS = ['up', 'down', 'ls', 'path', 'cd', 'attach', 'logs', 'restart', 'open', 'grid', 'build', 'remote', 'clean', 'shell-init'];
+const COMMANDS = ['up', 'down', 'ls', 'path', 'cd', 'attach', 'logs', 'restart', 'open', 'build', 'remote', 'clean', 'shell-init'];
 
 // the words shell completion offers after args: worktrees of the current repo (of every known
 // repo outside one) under the label wt ls shows, and what the command takes for the worktree
