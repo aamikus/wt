@@ -9,6 +9,7 @@ import { cmdComplete } from './complete.ts';
 import { hookCreate, hookPrompt, hookRemove, hookSessionStart } from './hooks.ts';
 import { cmdIdle } from './idle.ts';
 import { cmdLs } from './inspect.ts';
+import { cmdRemote } from './remote.ts';
 import { allServiceNames, defaultRepo, loadProfiles, profileFor, profileNames, registry } from './profile.ts';
 import { cmdShare } from './share.ts';
 import { cmdShellInit, SHELLS } from './shell.ts';
@@ -36,6 +37,8 @@ function usage() {
   open                  reopen the app on the worktree's simulator and emulator, pointed at its metro
   grid                  a new iterm window with one pane attached to each running worktree (up to 4)
   build [android]       build and cache the ios (or android) dev client for the worktree's fingerprint
+  build --remote        build the ios dev client on WT_REMOTE and cache it here
+  remote <command>...   run a command on WT_REMOTE against the worktree, uncommitted changes included
   clean [...]           remove the current repo's stale worktrees, branches and leftovers
                         (wt clean --help); outside any repo, ${repo}'s
   shell-init [<shell>]  the wt cd function and completion for ${SHELLS.join(', ')}:
@@ -95,6 +98,8 @@ async function main(argv: string[]): Promise<number> {
       return cmdGrid();
     case 'build':
       return cmdBuild(a);
+    case 'remote':
+      return cmdRemote(a);
     case 'clean':
       return clean(a, here ?? defaultRepo(), stdio());
     case 'hook':

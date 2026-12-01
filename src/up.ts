@@ -6,6 +6,7 @@ import { derivedData, emuSerial, purgeDevices, removePortFile, upEmu, upSim } fr
 import { summary } from './inspect.ts';
 import { baseSync } from './base.ts';
 import { stopLeftovers } from './procs.ts';
+import { remoteForget } from './remote.ts';
 import { startWatcher } from './idle.ts';
 import {
   defaultRepo,
@@ -225,6 +226,7 @@ const stateAt = (path: string) => names().find((n) => get(n, 'path') && canonica
 // DerivedData, state. n names its environment when the state predates saved paths
 export function purge(path: string, n = stateAt(path)) {
   if (!isAbsolute(path)) die('purge needs an absolute worktree path');
+  remoteForget(path);
   if (n) capture('tmux', ['kill-session', '-t', target(n)]);
   stopLeftovers([path]);
   const paths = n ? purgeDevices(n) : [];

@@ -12,6 +12,7 @@ wt runs each worktree's dev servers on its own ports in a session it owns. Never
 - `wt up`: install dependencies. `wt up <profile>` (e.g. `wt up dev`): start servers.
 - `wt logs <service>`: a server's recent output. `wt logs up`: setup and startup.
 - `wt restart` after env changes; `wt down` to stop.
+- `wt remote <command>...`: when `WT_REMOTE` is set, run builds and test suites there; it uses this worktree's current files, streams the output and returns the exit code.
 
 `wt up` returns at once and continues in the background. Poll `wt logs up` until the last line is `up: ready — …` (followed by one `<service>: http://localhost:<port>` line each) or `up: failed`.
 

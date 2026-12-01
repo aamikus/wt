@@ -41,6 +41,7 @@ Commands act on the worktree containing the current directory, or on a named one
 | `wt attach [<service>]`        | open the worktree's tmux session                                        |
 | `wt cd` / `wt path`            | cd into / print the worktree's directory                                |
 | `wt clean [<name>...] [--yes]` | report, or remove, merged worktrees and branches and their leftovers    |
+| `wt remote <command>...`       | run a command on `WT_REMOTE` against the worktree, see below            |
 
 ## How it works
 
@@ -101,9 +102,23 @@ These hooks in `~/.claude/settings.json` let wt create Claude's worktrees from t
 }
 ```
 
+## Remote runs
+
+`wt remote <command>...` runs a command on another machine against the worktree as it is on disk, uncommitted changes included, streams its output and returns its exit code; use it to move builds and test runs off the machine you work on. `WT_REMOTE` is an ssh command line ending in the destination (`ssh m1`, `ssh -p 2222 me@box`); git and rsync go through it too, so any host with git, rsync and the project's toolchain works.
+
+Each worktree gets a checkout in `~/wt-runs/<repo>/<name>` on the remote, kept between runs so builds stay incremental, and removed with the worktree. A run pushes the commit and the default branch, copies changed, new and `.env*` files, installs when the lockfile changed, and runs the command from the same subdirectory. The connection holds a terminal, so stopping wt stops the command; runs from one worktree wait for each other.
+
+```sh
+wt remote env STRAP_TEST_WORKERS=2 ios/scripts/test.sh quick
+wt remote pnpm --filter @acme/mobile test:unit
+wt remote bash -c 'make test && tail -50 build/test.log'
+```
+
+`wt build --remote` builds a repo's iOS dev client there the same way and caches it here under the worktree's fingerprint, as a local build would; the remote needs Xcode and CocoaPods, and builds one at a time.
+
 ## Configuration
 
-Environment variables, or `KEY=value` lines in `~/.config/wt/config`: `WT_IDLE_MINUTES` (240, `0` disables), `WT_REPO` (the repo `wt clean` uses outside any checkout), `WT_HOME` (state, `~/.local/state/wt`), `WT_CONFIG` (`~/.config/wt`), `WT_CORE` (`wtcore`), `WT_BUN`. `APP_ENV` and every `WT_*` variable reach the commands wt runs.
+Environment variables, or `KEY=value` lines in `~/.config/wt/config`: `WT_REMOTE` (see remote runs), `WT_IDLE_MINUTES` (240, `0` disables), `WT_REPO` (the repo `wt clean` uses outside any checkout), `WT_HOME` (state, `~/.local/state/wt`), `WT_CONFIG` (`~/.config/wt`), `WT_CORE` (`wtcore`), `WT_BUN`. `APP_ENV` and every `WT_*` variable reach the commands wt runs.
 
 ## Development
 
