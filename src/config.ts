@@ -37,7 +37,7 @@ export interface RepoConfig {
   mobile?: MobileConfig;
 }
 
-const LOCKFILES: [string, string][] = [
+export const LOCKFILES: [string, string][] = [
   ['pnpm-lock.yaml', 'pnpm'],
   ['yarn.lock', 'yarn'],
   ['bun.lock', 'bun'],
