@@ -18,6 +18,20 @@ function target() {
   return { ssh, host, script };
 }
 
+// what a mirror of src at its HEAD lacks: changed and new files to copy, and deleted ones to
+// remove; --no-renames, so a renamed file's old path counts as deleted
+export function pending(src: string) {
+  const git = (...a: string[]) => capture('git', a, { cwd: src }).stdout;
+  return {
+    copy: git('diff', '-z', '--name-only', '--no-renames', '--diff-filter=d', 'HEAD') + git('ls-files', '-z', '-o', '--exclude-standard'),
+    deleted: git('diff', '-z', '--name-only', '--no-renames', '--diff-filter=D', 'HEAD'),
+  };
+}
+
+// run in a mirror with pending's deleted files on stdin: moves it to sha and removes them
+export const resetTo = (sha: string) =>
+  `git checkout -q -f --detach ${sha} && git clean -fdq && while IFS= read -r -d '' f; do rm -f -- "$f"; done`;
+
 const repoName = (w: Wt) => basename(w.repo).replace(/[^a-zA-Z0-9_-]/g, '-');
 // each worktree gets a checkout of one bare repo per repo, in the remote home
 export const baseOf = (w: Wt) => `wt-runs/${repoName(w)}`;
@@ -40,18 +54,14 @@ function sync(w: Wt, { ssh, host, script }: ReturnType<typeof target>) {
   }
   check('push', capture('git', ['push', '-q', '--no-verify', `${host}:${base}/.bare`, ...refs], { cwd: w.path, env: { GIT_SSH_COMMAND: ssh.join(' ') } }));
 
-  // --no-renames: a renamed file's old path counts as deleted
-  const deleted = git('diff', '-z', '--name-only', '--no-renames', '--diff-filter=D', 'HEAD').stdout;
+  const { copy, deleted } = pending(w.path);
   check('checkout', capture(ssh[0], script(`cd ${base} && git --git-dir=.bare worktree prune && \
-{ [ -e ${name}/.git ] || git --git-dir=.bare worktree add -q --detach ${name} ${sha}; } && cd ${name} && \
-git checkout -q -f --detach ${sha} && git clean -fdq && while IFS= read -r -d '' f; do rm -f -- "$f"; done`), { input: deleted }));
+{ [ -e ${name}/.git ] || git --git-dir=.bare worktree add -q --detach ${name} ${sha}; } && cd ${name} && ${resetTo(sha)}`), { input: deleted }));
 
-  // changed and new files, and the ignored .env files the checkout runs with
+  // the ignored .env files the checkout runs with go too
   const envFiles = git('ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory').stdout
     .split('\0').filter((f) => /(^|\/)\.env[^/]*$/.test(f));
-  const files = git('diff', '-z', '--name-only', '--no-renames', '--diff-filter=d', 'HEAD').stdout
-    + git('ls-files', '-z', '-o', '--exclude-standard').stdout
-    + envFiles.map((f) => `${f}\0`).join('');
+  const files = copy + envFiles.map((f) => `${f}\0`).join('');
   check('rsync', capture('rsync', ['-a', '--from0', '--files-from=-', '-e', ssh.join(' '), `${w.path}/`, `${host}:${base}/${name}/`], { input: files }));
 }
 

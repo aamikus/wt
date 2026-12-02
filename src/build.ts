@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { SELF, WT_HOME } from './env.ts';
-import { devClient, ensureTemplate, fingerprint, foreignDeps, simUdidByName, type Platform } from './devices.ts';
+import { devClient, fingerprint, foreignDeps, type Platform } from './devices.ts';
 import { profileFor, registry, type Mobile } from './profile.ts';
-import { baseOf, remoteFetch, remoteRun } from './remote.ts';
+import { baseOf, pending, remoteFetch, remoteRun, resetTo } from './remote.ts';
 import { lock, unlock } from './state.ts';
 import { capture, die, interactive, ok, out, run, say, shq, stamp, tee } from './util.ts';
 import { checkoutAt, resolve, worktreeAt, type Wt } from './worktree.ts';
@@ -15,16 +15,10 @@ async function builderSync(m: Mobile, repo: string, src: string) {
     if (!ok('git', ['-C', repo, 'worktree', 'lock', '--reason', 'wt dev-client builder', m.builder])) return false;
   }
   say(`build: mirroring ${src}`);
-  const head = capture('git', ['-C', src, 'rev-parse', 'HEAD']).stdout.trim();
-  if (!ok('git', ['-C', m.builder, 'checkout', '--quiet', '--force', '--detach', head])) return false;
-  capture('git', ['-C', m.builder, 'clean', '-fdq']);
-  const changed =
-    capture('git', ['diff', '-z', '--name-only', '--diff-filter=d', 'HEAD'], { cwd: src }).stdout +
-    capture('git', ['ls-files', '-z', '-o', '--exclude-standard'], { cwd: src }).stdout;
-  if (!ok('rsync', ['-a', '--from0', '--files-from=-', `${src}/`, `${m.builder}/`], { input: changed })) return false;
-  for (const f of capture('git', ['diff', '-z', '--name-only', '--diff-filter=D', 'HEAD'], { cwd: src }).stdout.split('\0')) {
-    if (f) rmSync(join(m.builder, f), { force: true });
-  }
+  const sha = capture('git', ['-C', src, 'rev-parse', 'HEAD']).stdout.trim();
+  const { copy, deleted } = pending(src);
+  if (!ok('bash', ['-c', resetTo(sha)], { cwd: m.builder, input: deleted })) return false;
+  if (!ok('rsync', ['-a', '--from0', '--files-from=-', `${src}/`, `${m.builder}/`], { input: copy })) return false;
   say('build: installing dependencies');
   for (const c of m.builderSetup) if (await run('bash', ['-c', c], { cwd: m.builder })) return false;
   return true;
@@ -55,50 +49,39 @@ function tail(file: string, re: RegExp, n: number, after = 0) {
   for (const l of hits.slice(-n)) out(`${l}\n`);
 }
 
+// the ios dev client build as one bash script, run in the app's directory of a mirror;
+// derived and xlog sit in double quotes, so a remote can name them under $HOME
+function iosBuild(m: Mobile, derived: string, xlog: string) {
+  return [
+    'echo "$(date +%T) build: expo prebuild --clean"',
+    `CI=1 EXPO_NO_GIT_STATUS=1 bash -c ${shq(m.prebuild.ios)}`,
+    // prebuild reports a failed pod install without failing
+    `{ [ -e ios/${m.iosApp}.xcworkspace ] || { echo "build: prebuild produced no workspace, pod install failed above"; exit 1; }; }`,
+    `echo "$(date +%T) build: xcodebuild (log: ${xlog})"`,
+    'cd ios',
+    `{ RCT_NO_LAUNCH_PACKAGER=1 xcodebuild -workspace ${m.iosApp}.xcworkspace -scheme ${m.iosApp} -configuration Debug \
+-destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "${derived}" build >"${xlog}" 2>&1 \
+|| { grep -E 'error:|BUILD FAILED' "${xlog}" | tail -20; exit 1; }; }`,
+  ].join(' && ');
+}
+
+const iosProduct = (m: Mobile, derived: string) => join(derived, `Build/Products/Debug-iphonesimulator/${m.iosApp}.app`);
+
 async function buildApp(m: Mobile, fp: string) {
-  const dir = join(m.builder, m.appDir);
-  const xlog = join(WT_HOME, 'xcodebuild.log');
-  if (!(await ensureTemplate(m))) return false;
-  say('build: expo prebuild --clean');
-  if (await run('bash', ['-c', m.prebuild.ios], { cwd: dir, env: prebuildEnv })) return false;
-  // prebuild reports a failed pod install without failing
-  if (!existsSync(join(dir, 'ios', `${m.iosApp}.xcworkspace`))) {
-    say('build: prebuild produced no workspace, pod install failed above');
-    return false;
-  }
-  say(`build: xcodebuild (log: ${xlog})`);
-  const r = capture('bash', ['-c', 'exec "$@" >"$0" 2>&1', xlog, 'xcodebuild', '-workspace', `${m.iosApp}.xcworkspace`,
-    '-scheme', m.iosApp, '-configuration', 'Debug', '-destination', `id=${simUdidByName(m.template)}`,
-    '-derivedDataPath', m.builderDerived, 'build'], { cwd: join(dir, 'ios'), env: { RCT_NO_LAUNCH_PACKAGER: '1' } });
-  if (r.code) {
-    tail(xlog, /error:|BUILD FAILED/, 20);
-    return false;
-  }
-  return cache(m, fp, join(m.builderDerived, `Build/Products/Debug-iphonesimulator/${m.iosApp}.app`), head(m.builder));
+  if (await run('bash', ['-c', iosBuild(m, m.builderDerived, join(WT_HOME, 'xcodebuild.log'))], { cwd: join(m.builder, m.appDir) })) return false;
+  return cache(m, fp, iosProduct(m, m.builderDerived), head(m.builder));
 }
 
 // builds the ios dev client in the worktree's checkout on WT_REMOTE, which installs from the
 // lockfile and takes the copied env files in place of builderSetup, and caches it here
 async function buildRemote(m: Mobile, w: Wt, fp: string) {
-  const derived = `$HOME/${baseOf(w)}/.derived`;
-  const xlog = `$HOME/${baseOf(w)}/xcodebuild.log`;
-  const steps = [
-    `cd ${shq(m.appDir)}`,
-    `got=$(node_modules/.bin/fingerprint fingerprint:generate --platform ios | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).hash')`,
-    `{ [ "$got" = ${fp} ] || { echo "build: remote fingerprint $got does not reproduce ${fp}"; exit 1; }; }`,
-    'echo "build: expo prebuild --clean"',
-    `CI=1 EXPO_NO_GIT_STATUS=1 bash -c ${shq(m.prebuild.ios)}`,
-    // prebuild reports a failed pod install without failing
-    `{ [ -e ios/${m.iosApp}.xcworkspace ] || { echo "build: prebuild produced no workspace, pod install failed above"; exit 1; }; }`,
-    `echo "build: xcodebuild (log: ${xlog})"`,
-    `cd ios`,
-    `{ RCT_NO_LAUNCH_PACKAGER=1 xcodebuild -workspace ${m.iosApp}.xcworkspace -scheme ${m.iosApp} -configuration Debug \
--destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "${derived}" build >"${xlog}" 2>&1 \
-|| { grep -E 'error:|BUILD FAILED' "${xlog}" | tail -20; exit 1; }; }`,
-  ];
-  if (await remoteRun(w, steps.join(' && '))) return false;
+  const derived = `${baseOf(w)}/.derived`;
+  const check = `got=$(node_modules/.bin/fingerprint fingerprint:generate --platform ios | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).hash') && \
+{ [ "$got" = ${fp} ] || { echo "build: remote fingerprint $got does not reproduce ${fp}"; exit 1; }; }`;
+  const build = iosBuild(m, `$HOME/${derived}`, `$HOME/${baseOf(w)}/xcodebuild.log`);
+  if (await remoteRun(w, `cd ${shq(m.appDir)} && ${check} && ${build}`)) return false;
   const got = join(WT_HOME, '.remote-build');
-  if (!remoteFetch(`${baseOf(w)}/.derived/Build/Products/Debug-iphonesimulator/${m.iosApp}.app`, got)) return false;
+  if (!remoteFetch(iosProduct(m, derived), got)) return false;
   return cache(m, fp, join(got, `${m.iosApp}.app`), head(w.path));
 }
 
