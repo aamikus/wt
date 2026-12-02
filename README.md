@@ -83,7 +83,7 @@ setup = "pnpm -F @shop/web codegen" # once per worktree, before web first starts
 - **Ports reach a service** as `PORT` in its environment, unless `env` or `files` name `{port}` themselves. `{<service>.port}` and `{<service>.url}` point at another service of the same worktree, `{config}` at the config's folder.
 - **`files`** sets keys in env files for apps that ignore their process environment: a missing or wt-written file is written whole, any other file only gets those keys replaced.
 - **`command`** replaces the inferred `dev` script. `setup` entries and `command` are bash, so multi-line `'''` strings keep a repo's scripts in the file. `copy` (default `["**/.env*"]`) and `install = false` change setup.
-- In a **Turbo repo**, configured services without a web server run together in one `turbo run dev`, so shared packages' watchers run once.
+- In a **Turbo repo**, configured services without a web server run together in one `turbo run dev`. Each turbo run also starts the `dev` task of every workspace package its services depend on, so a compiled shared package rebuilds on save; a package another run of the checkout already watches, or another service's server, is left out.
 
 ### Mobile
 

@@ -25,8 +25,8 @@ export const words = (s: string) => s.split(' ').filter(Boolean);
 
 // a run of some services in its own window of session w.name, with its state under st. in a
 // turbo repo it starts the dev task of every package its services need, except the roots of
-// other services and packages another live run in the checkout already watches. the window
-// starts on a placeholder so remain-on-exit holds a crashed run on screen
+// other services that listen and packages another live run in the checkout already watches.
+// the window starts on a placeholder so remain-on-exit holds a crashed run on screen
 export async function startRun(w: Wt, st: string, rp: RepoProfile, win: string, services: string[], ports: Ports, runs: string[]) {
   let pkgs: string[] = [];
   const roots = services.map((s) => rp.services[s]?.pkg).filter((p): p is string => !!p);
@@ -39,7 +39,7 @@ export async function startRun(w: Wt, st: string, rp: RepoProfile, win: string, 
       return false;
     }
     const elsewhere = Object.entries(rp.services)
-      .filter(([s, v]) => v.pkg && !services.includes(s))
+      .filter(([s, v]) => v.pkg && v.port && !services.includes(s))
       .map(([, v]) => v.pkg);
     const taken = runs.filter((r) => r !== win && winState(w.name, r) === 'alive').flatMap((r) => words(get(st, `run.${r}`)));
     const separate = services.filter((s) => rp.services[s]?.command).map((s) => rp.services[s]?.pkg);
