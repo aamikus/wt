@@ -42,7 +42,7 @@ function usage() {
                         (wt clean --help); outside any repo, ${repo}'s
   shell-init [<shell>]  the wt cd function and completion for ${SHELLS.join(', ')}:
                         eval "$(wt shell-init)" in your shell's rc file
-  hook <event>          claude code hooks: session-start, prompt, create, remove
+  hook <event>          for the tool an agent runs in: session-start, prompt, create, remove
   switch list remove merge step config
                         worktrunk's own commands, run by ${CORE}
 

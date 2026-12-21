@@ -88,7 +88,7 @@ export function hookRemove(raw: string) {
 export function hookCreate(raw: string) {
   appendFileSync(HOOKS_LOG, `${stamp()} ${raw.trim()}\n`);
   const json = payload(raw);
-  const n = field(json, 'name', 'worktree_name') ?? die('WorktreeCreate payload has no name');
+  const n = field(json, 'name', 'worktree_name') ?? die('hook create: the payload has no name');
   const repo = field(json, 'cwd') ?? defaultRepo();
   const git = (...a: string[]) => capture('git', a, { cwd: repo });
   // the remote's default branch, freshly fetched; without one wtcore picks the base
@@ -98,7 +98,7 @@ export function hookCreate(raw: string) {
   const create = git('show-ref', '--verify', '--quiet', `refs/heads/${n}`).code
     ? ['--create', n, ...(git('rev-parse', '--verify', '--quiet', base).code ? [] : ['--base', base])]
     : [n];
-  // claude reads the new path as the only stdout line, so wtcore's progress stays on stderr
+  // the caller reads the new path as the only stdout line, so wtcore's progress stays on stderr
   const r = capture(CORE, ['switch', ...create, '--no-cd', '--format=json'], { cwd: repo, stdio: ['ignore', 'pipe', 2] });
   if (r.code) return 1;
   out(`${(JSON.parse(r.stdout) as { path: string }).path}\n`);

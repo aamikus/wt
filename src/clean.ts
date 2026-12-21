@@ -2,7 +2,7 @@
 // are working in, plus the environments, build outputs and directories they leave behind
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve as abs } from 'node:path';
-import { CORE, HOME } from './env.ts';
+import { CORE, HOME, WT_DIR } from './env.ts';
 import { derivedData } from './devices.ts';
 import { AGENTS, readProcs, readSessions, under, type Proc, type Session } from './procs.ts';
 import { profileFor, registry } from './profile.ts';
@@ -93,7 +93,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
   }
   // git lists worktrees by their real path
   const root = dirname(realpathSync(abs(cwd, g.stdout.trim())));
-  const wtdir = join(root, '.claude/worktrees');
+  const wtdir = join(root, WT_DIR);
   const git = (...a: string[]) => capture('git', a, { cwd: root });
   const core = (...a: string[]) => {
     const r = capture(CORE, a, { cwd: root });

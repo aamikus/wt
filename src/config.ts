@@ -2,7 +2,7 @@
 // the generic one
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { HOME } from './env.ts';
+import { HOME, WT_DIR } from './env.ts';
 import { managed, writeEnv } from './envfiles.ts';
 import type { Mobile, Ports, RepoProfile, Service } from './profile.ts';
 import { capture, die, lines, run, say, shq } from './util.ts';
@@ -175,7 +175,7 @@ export function fromConfig(name: string, c: RepoConfig, configDir: string, repo?
     profiles: { ...Object.fromEntries(Object.entries(c.services ?? {}).filter(([, s]) => !s.device).map(([k]) => [k, [k]])), ...c.profiles },
     services,
     logs: turbo ? 'turbo' : 'pane',
-    base: c.base === true ? join(repo!, '.claude/worktrees/.wt-base') : typeof c.base === 'string' ? expand(c.base) : undefined,
+    base: c.base === true ? join(repo!, WT_DIR, '.wt-base') : typeof c.base === 'string' ? expand(c.base) : undefined,
 
     async setup(w) {
       copyIgnored(w, c.copy ?? ['**/.env*']);
@@ -206,7 +206,7 @@ export function fromConfig(name: string, c: RepoConfig, configDir: string, repo?
       ...m,
       template: m.template ?? 'wt-template',
       cacheDir: expand(m.cache ?? join(HOME, '.cache/wt/dev-clients', name)),
-      builder: expand(m.builder ?? join(repo!, '.claude/worktrees/.wt-builder')),
+      builder: expand(m.builder ?? join(repo!, WT_DIR, '.wt-builder')),
       builderDerived: expand(m.derived ?? join(HOME, 'Library/Developer/Xcode/DerivedData', `wt-builder-${name}`)),
       builderSetup: m.builderSetup ?? [`${packageManager(repo!) ?? 'npm'} install`],
       reverse: m.reverse ?? [],

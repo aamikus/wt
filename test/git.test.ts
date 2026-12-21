@@ -26,7 +26,7 @@ function commit(cwd: string, file: string) {
   return git(cwd, 'rev-parse', 'HEAD');
 }
 
-// a clone of a bare origin with main pushed; worktrees go under .claude/worktrees
+// a clone of a bare origin with main pushed; worktrees go under .worktrees
 function repo() {
   const d = tmp();
   git(d, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
@@ -39,7 +39,7 @@ function repo() {
   return r;
 }
 
-const wtDir = (r: string, n: string) => join(r, '.claude/worktrees', n);
+const wtDir = (r: string, n: string) => join(r, '.worktrees', n);
 
 function worktree(r: string, n: string) {
   git(r, 'worktree', 'add', '-q', '-b', n, wtDir(r, n), 'main');
@@ -89,7 +89,7 @@ describe('clean', () => {
     worktree(r, 'busy');
     worktree(r, 'agent');
     // a leftover dir that is not a worktree, and an environment whose worktree is gone
-    mkdirSync(join(r, '.claude/worktrees/orphan'), { recursive: true });
+    mkdirSync(wtDir(r, 'orphan'), { recursive: true });
     mkdirSync(join(home, 'ghost'), { recursive: true });
     writeFileSync(join(home, 'ghost/repo'), `${r}\n`);
     // DerivedData whose workspaces are gone: a stale one, and a builder's build cache
@@ -243,6 +243,9 @@ describe('hooks', () => {
     const env = join(wtDir(r, 'feat'), '.env.local');
     for (let i = 0; i < 50 && !existsSync(env); i++) await Bun.sleep(100);
     expect(readFileSync(env, 'utf8')).toBe('SECRET=1\n');
+    // the folder of worktrees stays out of the repo's status
+    for (let i = 0; i < 50 && !existsSync(wtDir(r, '.gitignore')); i++) await Bun.sleep(100);
+    expect(git(r, 'status', '--porcelain')).not.toContain('.worktrees');
   }, 20_000);
 
   test('create checks out a branch that already exists', () => {
@@ -284,7 +287,7 @@ describe('hooks', () => {
   test('create without a name fails', () => {
     const res = hook('create', { cwd: '/tmp' });
     expect(res.exitCode).toBe(1);
-    expect(res.stderr.toString()).toContain('WorktreeCreate payload has no name');
+    expect(res.stderr.toString()).toContain('hook create: the payload has no name');
   });
 });
 
@@ -303,7 +306,7 @@ describe('discovery', () => {
     return ls.slice(i + 1, end < 0 ? undefined : end).map((l) => l.trim().replace(/\s+/g, ' '));
   };
 
-  // a worktree another tool made, outside .claude/worktrees
+  // a worktree another tool made, outside .worktrees
   function foreign(name: string) {
     const r = repo();
     const p = join(r, '..', 'elsewhere', name);

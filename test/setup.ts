@@ -13,10 +13,11 @@ const wt = join(import.meta.dir, '..', 'wt');
 process.env.WORKTRUNK_CONFIG_PATH = join(root, 'worktrunk.toml');
 writeFileSync(
   process.env.WORKTRUNK_CONFIG_PATH,
-  `worktree-path = "{{ repo_path }}/.claude/worktrees/{{ branch | sanitize }}"
+  `worktree-path = "{{ repo_path }}/.worktrees/{{ branch | sanitize }}"
 
 [post-start]
 copy = "wtcore step copy-ignored --require-include"
+hide = "printf '*\\\\n' > {{ repo_path }}/.worktrees/.gitignore"
 
 [pre-remove]
 env = "${wt} _purge {{ worktree_path }}"

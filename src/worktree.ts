@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve as absolute } from 'node:path';
-import { WT_HOME } from './env.ts';
+import { WT_DIR, WT_HOME } from './env.ts';
 import { registry } from './profile.ts';
 import { get, names } from './state.ts';
 import { capture, die, lines } from './util.ts';
@@ -42,7 +42,7 @@ export function repoHere(cwd = process.cwd()) {
   return gitWorktrees(cwd)[0]?.path;
 }
 
-export const wtPath = (repo: string, name: string) => join(repo, '.claude/worktrees', name);
+export const wtPath = (repo: string, name: string) => join(repo, WT_DIR, name);
 
 // the linked worktree containing a path, wherever it lives
 export function worktreeAt(p: string): Wt | undefined {

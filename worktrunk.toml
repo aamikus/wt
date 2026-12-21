@@ -1,7 +1,9 @@
-worktree-path = "{{ repo_path }}/.claude/worktrees/{{ branch | sanitize }}"
+worktree-path = "{{ repo_path }}/.worktrees/{{ branch | sanitize }}"
 
 [[post-start]]
 copy = "wtcore step copy-ignored --require-include"
+# keeps the folder out of the repo's git status
+hide = "printf '*\\n' > {{ repo_path }}/.worktrees/.gitignore"
 
 [[post-start]]
 env = "wt up {{ worktree_path }}"
