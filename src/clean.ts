@@ -2,9 +2,10 @@
 // are working in, plus the environments, build outputs and directories they leave behind
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve as abs } from 'node:path';
+import { readSessions, SESSIONS_AT, type Session } from './claude.ts';
 import { CORE, HOME, WT_DIR } from './env.ts';
 import { derivedData } from './devices.ts';
-import { readProcs, readSessions, under, using, type Proc, type Session } from './procs.ts';
+import { readProcs, under, using, type Proc } from './procs.ts';
 import { profileFor, registry } from './profile.ts';
 import { get, names } from './state.ts';
 import { purge } from './up.ts';
@@ -118,7 +119,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
 
   const sessions = 'sessions' in given ? given.sessions : readSessions();
   if (!sessions) {
-    io.err(`wt clean: cannot read desktop sessions in ~/Library/Application Support/Claude*/claude-code-sessions, so no worktree is known to be unused; name targets instead\n`);
+    io.err(`wt clean: cannot read desktop sessions in ${SESSIONS_AT}, so no worktree is known to be unused; name targets instead\n`);
     return 1;
   }
   if (fetch && git('fetch', '--quiet', '--prune', 'origin').code) io.err('wt clean: fetch failed, classifying against cached refs\n\n');

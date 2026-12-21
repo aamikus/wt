@@ -1,6 +1,3 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { HOME } from './env.ts';
 import { session } from './tmux.ts';
 import { capture, detach, lines } from './util.ts';
 
@@ -66,58 +63,4 @@ export function stopLeftovers(dirs: string[], procs = readProcs()) {
   // a server that ignores TERM must not outlive its worktree
   detach('bash', ['-c', `sleep 5; kill -9 ${pids.join(' ')} 2>/dev/null`]);
   return pids.length;
-}
-
-export interface Session {
-  title: string;
-  cwd: string;
-  branches: string[];
-  // folders its shell works in, which can differ from cwd
-  folders: string[];
-  // when it last did something or was looked at, in epoch seconds
-  active: number;
-}
-
-// the existing `sub` folders of every directory in parent named prefix*, one per Claude profile
-export const profileDirs = (parent: string, prefix: string, sub: string) =>
-  existsSync(parent)
-    ? readdirSync(parent)
-        .filter((d) => d.startsWith(prefix))
-        .map((d) => join(parent, d, sub))
-        .filter((d) => existsSync(d))
-    : [];
-
-export const sessionDirs = (home = HOME) => profileDirs(join(home, 'Library/Application Support'), 'Claude', 'claude-code-sessions');
-
-// desktop sessions that are not archived, with the branches they are on or wrote; none without
-// the desktop app, undefined when a session file cannot be read
-export function readSessions(dirs = sessionDirs()): Session[] | undefined {
-  if (!dirs.length) return [];
-  const files = capture('find', [...dirs, '-name', 'local_*.json']).stdout;
-  const out: Session[] = [];
-  try {
-    for (const f of lines(files)) {
-      const s = JSON.parse(readFileSync(f, 'utf8')) as {
-        isArchived?: boolean;
-        title?: string;
-        cwd?: string;
-        branch?: string;
-        writtenBranches?: string[];
-        shellFolders?: string[];
-        lastActivityAt?: number;
-        lastFocusedAt?: number;
-      };
-      if (s.isArchived === true) continue;
-      out.push({
-        title: s.title ?? 'untitled',
-        cwd: s.cwd ?? '',
-        branches: [...(s.branch ? [s.branch] : []), ...(s.writtenBranches ?? [])],
-        folders: s.shellFolders ?? [],
-        active: Math.floor(Math.max(s.lastActivityAt ?? 0, s.lastFocusedAt ?? 0) / 1000),
-      });
-    }
-  } catch {
-    return;
-  }
-  return out;
 }

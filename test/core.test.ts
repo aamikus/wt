@@ -10,11 +10,11 @@ import { slotFor } from '../src/slots.ts';
 import { get, lock, put, runningUp, unlock } from '../src/state.ts';
 import { taskLine, taskText, turboLog } from '../src/turbolog.ts';
 import { Die, now, shq } from '../src/util.ts';
-import { idleMinutes, sessionAt, tick } from '../src/idle.ts';
+import { idleMinutes, tick } from '../src/idle.ts';
 import { foreignDeps } from '../src/devices.ts';
 import { purge } from '../src/up.ts';
 import { table } from '../src/inspect.ts';
-import { readSessions, sessionDirs } from '../src/procs.ts';
+import { readSessions, sessionAt, sessionDirs } from '../src/claude.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'wt-'));
 

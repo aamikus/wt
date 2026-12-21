@@ -1,10 +1,9 @@
 // an environment nobody uses for idle minutes stops (wt down), marked asleep; the next prompt
 // or session start in its worktree wakes it with wt up
-import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { config, HOME, SELF } from './env.ts';
+import { sessionAt } from './claude.ts';
+import { config, SELF } from './env.ts';
 import { bundledCount, emuSerial, simDevices, simState } from './devices.ts';
-import { profileDirs, readProcs, readSessions, sessionDirs, under, using } from './procs.ts';
+import { readProcs, under, using } from './procs.ts';
 import { profileFor, type RepoProfile } from './profile.ts';
 import { get, put, runningUp } from './state.ts';
 import { attached, newWindow, winState } from './tmux.ts';
@@ -24,7 +23,7 @@ const AGENT_CPU_S = 3;
 
 export interface Probe {
   bundled: number;
-  // the newest a claude session in the worktree did something or was looked at
+  // the newest an agent's session in the worktree did something or was looked at
   sessionAt: number;
   agentCpu: number;
   // the user has the session open or is interacting with one of this worktree's devices
@@ -56,23 +55,6 @@ function agentCpu(dir: string) {
     .map((p) => p.pid);
   if (!pids.length) return 0;
   return lines(capture('ps', ['-o', 'time=', '-p', pids.join(',')]).stdout).reduce((s, l) => s + seconds(l.trim()), 0);
-}
-
-// desktop sessions of every app profile say when they last acted or were focused; a cli
-// session's transcript sits under its starting directory, so only one started in the worktree is found
-export function sessionAt(dir: string, home = HOME) {
-  // one profile's unreadable file must not hide the other profiles' sessions
-  const desk = sessionDirs(home)
-    .flatMap((d) => readSessions([d]) ?? [])
-    .filter((s) => under(s.cwd, dir) || s.folders.some((f) => under(f, dir)))
-    .map((s) => s.active);
-  const cli = profileDirs(home, '.claude', join('projects', dir.replace(/[^A-Za-z0-9]/g, '-'))).flatMap((t) =>
-    readdirSync(t, { recursive: true })
-      .map(String)
-      .filter((f) => f.endsWith('.jsonl'))
-      .map((f) => statSync(join(t, f)).mtimeMs / 1000),
-  );
-  return Math.floor(Math.max(0, ...desk, ...cli));
 }
 
 function userOnDevice(n: string) {
