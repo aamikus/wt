@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { basename, dirname, join, resolve as abs } from 'node:path';
 import { CORE, HOME, WT_DIR } from './env.ts';
 import { derivedData } from './devices.ts';
-import { AGENTS, readProcs, readSessions, under, type Proc, type Session } from './procs.ts';
+import { readProcs, readSessions, under, using, type Proc, type Session } from './procs.ts';
 import { profileFor, registry } from './profile.ts';
 import { get, names } from './state.ts';
 import { purge } from './up.ts';
@@ -36,9 +36,9 @@ const USAGE = `usage: wt clean [<name>...] [--yes] [--force] [--no-fetch] [--min
   --no-fetch       skip git fetch --prune (faster, staler classification)
   --min-age <age>  skip worktrees and branches younger than this (default 1d)
 
-a worktree is in use while a claude or codex process runs in it, or while a desktop session
-that is not archived sits in it or wrote its branch. in-use worktrees are locked while
-${CORE} prunes, so they stay.
+a worktree is in use while a program wt did not start runs in it, or while a Claude desktop
+session that is not archived sits in it or wrote its branch. in-use worktrees are locked while
+${CORE} prunes, so they stay, and so does one that git worktree lock already holds.
 `;
 
 interface WtRow {
@@ -128,7 +128,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
 
   // why the worktree at p on branch b is in use, if it is
   function inUse(p: string, b: string) {
-    const c = procs.find((x) => AGENTS.includes(x.cmd) && under(x.cwd, p));
+    const c = procs.find((x) => using(x) && under(x.cwd, p));
     if (c) return `${c.cmd} (pid ${c.pid}) is running in it`;
     const s = sessions?.find((x) => (x.cwd && under(x.cwd, p)) || (b && x.branches.includes(b)));
     if (s) return `session "${s.title}" is not archived`;

@@ -4,7 +4,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, HOME, SELF } from './env.ts';
 import { bundledCount, emuSerial, simDevices, simState } from './devices.ts';
-import { AGENTS, profileDirs, readProcs, readSessions, sessionDirs, under } from './procs.ts';
+import { profileDirs, readProcs, readSessions, sessionDirs, under, using } from './procs.ts';
 import { profileFor, type RepoProfile } from './profile.ts';
 import { get, put, runningUp } from './state.ts';
 import { attached, newWindow, winState } from './tmux.ts';
@@ -18,8 +18,8 @@ export const idleMinutes = () => Number(process.env.WT_IDLE_MINUTES ?? config.WT
 const DEVICE_APPS = ['Simulator', 'qemu-system-aarch64'];
 // keyboard or mouse input this recent counts while a device app is frontmost
 const INPUT_S = 120;
-// cpu an agent process burns per sample while it works, for agents without a session file;
-// an idle claude session stays under it
+// cpu the programs someone runs in a worktree burn per sample while they work, for agents
+// without a session file; an idle agent stays under it
 const AGENT_CPU_S = 3;
 
 export interface Probe {
@@ -52,7 +52,7 @@ const seconds = (s: string) => s.split(':').reduce((acc, x) => acc * 60 + Number
 
 function agentCpu(dir: string) {
   const pids = readProcs()
-    .filter((p) => AGENTS.includes(p.cmd) && under(p.cwd, dir))
+    .filter((p) => using(p) && under(p.cwd, dir))
     .map((p) => p.pid);
   if (!pids.length) return 0;
   return lines(capture('ps', ['-o', 'time=', '-p', pids.join(',')]).stdout).reduce((s, l) => s + seconds(l.trim()), 0);

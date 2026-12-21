@@ -52,8 +52,8 @@ Commands act on the worktree containing the current directory, or on a named one
 - **Profiles** are named sets of services, and a worktree runs the union of the ones it was given. Every repo has `bare` (nothing) and `code` (setup only), and each service is a profile of its own; a repo without a config also has `dev`, its root `dev` script.
 - **Ports:** each worktree takes the lowest free slot `k` (1–20). A service gets `PORT` (Next and Vite also `--port`) on its configured port plus `k`, or else on a port from the slot's own block. The main checkout is slot 0.
 - **Setup:** `wt up` copies the main checkout's gitignored `.env` files and installs dependencies once per worktree.
-- **Idle:** a watcher stops the environment after `WT_IDLE_MINUTES` (240) without agent activity or an attached terminal; `wt up` brings it back.
-- **Cleanup:** `wt clean` keeps worktrees where a `claude` or `codex` process runs, or where an unarchived Claude desktop session works, and any worktree under a `git worktree lock`. Removing a worktree through wt (`wt clean`, `wt remove`, the hooks) purges its environment.
+- **Idle:** a watcher stops the environment after `WT_IDLE_MINUTES` (240) without activity from a program someone runs in the worktree, a Claude session or an attached terminal; `wt up` brings it back.
+- **Cleanup:** `wt clean` keeps a worktree while a program wt did not start runs in it (an agent, a shell, an editor's helper), while an unarchived Claude desktop session works in it, or while a `git worktree lock` holds it. Removing a worktree through wt (`wt clean`, `wt remove`, the hooks) purges its environment.
 
 State and logs live in `~/.local/state/wt/<name>/`. wt runs worktrunk with its own bundled config (`worktrunk.toml`), so worktrees it creates go under `<repo>/.worktrees/`, whichever tool asked for one; wt keeps that folder out of the repo's `git status`.
 

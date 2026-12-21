@@ -83,7 +83,7 @@ describe('clean', () => {
     git(r, 'push', '-q', 'origin', 'main');
     // never pushed
     commit(worktree(r, 'local'), 'l');
-    // merged but dirty, and merged but an agent works in it
+    // merged but dirty, and merged but someone works in it
     worktree(r, 'dirty');
     writeFileSync(join(wtDir(r, 'dirty'), 'scratch'), 'x');
     worktree(r, 'busy');
@@ -98,7 +98,12 @@ describe('clean', () => {
     mkdirSync(join(dd, 'wt-builder'));
     registry.push({ repo: '/nowhere', mobile: { builderDerived: join(dd, 'wt-builder') } } as unknown as RepoProfile);
     facts = {
-      procs: [{ pid: '1', cmd: 'codex', tty: '??', cwd: wtDir(r, 'agent') }],
+      procs: [
+        { pid: '7', ppid: '5', cmd: 'agy', tty: '??', cwd: wtDir(r, 'agent'), own: false },
+        // a server nobody runs any more and one of wt's own keep nothing
+        { pid: '8', ppid: '1', cmd: 'node', tty: '??', cwd: wtDir(r, 'merged'), own: false },
+        { pid: '9', ppid: '5', cmd: 'node', tty: 'ttys001', cwd: wtDir(r, 'squashed'), own: true },
+      ],
       derived: ['Stale-abc', 'wt-builder'].map((d) => ({ dir: join(dd, d), workspace: join(dd, 'gone', d, 'App.xcworkspace') })),
       sessions: [{ title: 'busy one', cwd: wtDir(r, 'busy'), branches: [], folders: [], active: 0 }],
     };
@@ -114,7 +119,7 @@ describe('clean', () => {
     const t = o.text();
     expect(t).toContain('dry run — nothing will change');
     expect(row(t, 'worktree', 'busy')).toBe('worktree busy in use — session "busy one" is not archived');
-    expect(row(t, 'worktree', 'agent')).toBe('worktree agent in use — codex (pid 1) is running in it');
+    expect(row(t, 'worktree', 'agent')).toBe('worktree agent in use — agy (pid 7) is running in it');
     for (const n of ['merged', 'squashed']) expect(pruned(t, n)).toBe(true);
     for (const n of ['local', 'dirty', 'busy', 'agent']) expect(pruned(t, n)).toBe(false);
     expect(row(t, 'orphan dir', 'orphan')).toStartWith('orphan dir orphan not a git worktree,');

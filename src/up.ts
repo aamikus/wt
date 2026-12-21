@@ -5,7 +5,7 @@ import { SELF, WT_HOME } from './env.ts';
 import { derivedData, emuSerial, purgeDevices, removePortFile, upEmu, upSim } from './devices.ts';
 import { summary } from './inspect.ts';
 import { baseSync } from './base.ts';
-import { stopLeftovers } from './procs.ts';
+import { readProcs, stopLeftovers } from './procs.ts';
 import { remoteForget } from './remote.ts';
 import { startWatcher } from './idle.ts';
 import {
@@ -227,8 +227,10 @@ const stateAt = (path: string) => names().find((n) => get(n, 'path') && canonica
 export function purge(path: string, n = stateAt(path)) {
   if (!isAbsolute(path)) die('purge needs an absolute worktree path');
   remoteForget(path);
+  // wt's own processes are told apart only while their tmux session is there
+  const own = new Set(readProcs().filter((p) => p.own).map((p) => p.pid));
   if (n) capture('tmux', ['kill-session', '-t', target(n)]);
-  stopLeftovers([path]);
+  stopLeftovers([path], readProcs().map((p) => ({ ...p, own: p.own || own.has(p.pid) })));
   const paths = n ? purgeDevices(n) : [];
   for (const d of derivedData()) if (d.workspace.startsWith(`${path}/`)) paths.push(d.dir);
   trash(paths);
