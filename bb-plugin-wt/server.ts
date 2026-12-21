@@ -18,13 +18,14 @@ export default async function plugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
     command: { type: "string", label: "wt command, as a full path when bb does not find it", default: "wt" },
   });
-  const { command } = await settings.get();
   const machine = bb.hosts.experimental_client({ contract: hostContract });
 
   async function create(c: PluginEnvironmentProviderCreateContext<{ gitCheckout: true }, typeof inputs>): Promise<PluginEnvironmentProviderCreateResult> {
     // the worktree's folder is named after its branch, so the thread's title has to settle first
     const name = await c.branchName();
     c.report.step(`wt: creating worktree ${name}`);
+    // read at each call, so a changed setting needs no reload
+    const { command } = await settings.get();
     const made = await machine.call("create", { command, repo: c.projectCheckout.path, name }, { hostId: c.host.id, signal: c.signal });
     if (made.log) c.report.log(made.log);
     if (!made.path) return { status: "failed", message: made.log || "wt made no worktree" };
@@ -45,6 +46,7 @@ export default async function plugin(bb: BbPluginApi) {
     restore: create,
     async remove({ hostId, path, report, signal }) {
       if (!hostId || !path) return { status: "removed" };
+      const { command } = await settings.get();
       const gone = await machine.call("remove", { command, path }, { hostId, signal });
       // wt keeps a worktree with uncommitted work, and `wt clean` takes it later
       if (!gone.removed) report.log(`wt kept ${path}: ${gone.log}`);
