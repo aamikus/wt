@@ -53,9 +53,9 @@ Commands act on the worktree containing the current directory, or on a named one
 - **Ports:** each worktree takes the lowest free slot `k` (1–20). A service gets `PORT` (Next and Vite also `--port`) on its configured port plus `k`, or else on a port from the slot's own block. The main checkout is slot 0.
 - **Setup:** `wt up` copies the main checkout's gitignored `.env` files and installs dependencies once per worktree.
 - **Idle:** a watcher stops the environment after `WT_IDLE_MINUTES` (240) without agent activity or an attached terminal; `wt up` brings it back.
-- **Cleanup:** `wt clean` keeps worktrees where a `claude` or `codex` process runs, or where an unarchived Claude desktop session works. Removing a worktree through wt (`wt clean`, `wt remove`, the hooks) purges its environment.
+- **Cleanup:** `wt clean` keeps worktrees where a `claude` or `codex` process runs, or where an unarchived Claude desktop session works, and any worktree under a `git worktree lock`. Removing a worktree through wt (`wt clean`, `wt remove`, the hooks) purges its environment.
 
-State and logs live in `~/.local/state/wt/<name>/`. wt runs worktrunk with its own bundled config (`worktrunk.toml`), so worktrees it creates go under `<repo>/.claude/worktrees/`.
+State and logs live in `~/.local/state/wt/<name>/`. wt runs worktrunk with its own bundled config (`worktrunk.toml`), so worktrees it creates go under `<repo>/.worktrees/`, whichever tool asked for one; wt keeps that folder out of the repo's `git status`.
 
 ## Repo config
 
@@ -118,9 +118,13 @@ The `login` script gets the device as `$1` and `sim` or `emu` as `$2`, and can o
 
 ### Shared services
 
-A heavy backend shouldn't run once per worktree. With `base = true`, wt keeps a checkout of the default branch at `<repo>/.claude/worktrees/.wt-base` and runs every service that has a `health` path there, once. Each worktree's port for that service is a small proxy to the base. When the worktree changes the service or a package it depends on (files that differ from both the merge-base and the default branch, plus untracked ones, through Turbo's package graph), wt starts the worktree's own instance and the proxy switches to it once its health check passes. `wt up api` starts one right away. The base follows the default branch and stops when no worktree uses it.
+A heavy backend shouldn't run once per worktree. With `base = true`, wt keeps a checkout of the default branch at `<repo>/.worktrees/.wt-base` and runs every service that has a `health` path there, once. Each worktree's port for that service is a small proxy to the base. When the worktree changes the service or a package it depends on (files that differ from both the merge-base and the default branch, plus untracked ones, through Turbo's package graph), wt starts the worktree's own instance and the proxy switches to it once its health check passes. `wt up api` starts one right away. The base follows the default branch and stops when no worktree uses it.
 
-## Claude Code hooks (optional)
+## Hooks (optional)
+
+A tool that runs agents hands its worktrees to wt through four commands, each reading one JSON object on stdin: `wt hook create` (`name`, and `cwd` for the repo) makes the worktree from the fresh remote default branch and prints its path, `wt hook remove` (`worktree_path`) removes it unless it holds uncommitted work, and `wt hook session-start` and `wt hook prompt` (`cwd`) set a worktree up and wake its environment.
+
+### Claude Code
 
 These hooks in `~/.claude/settings.json` let wt create Claude's worktrees from the fresh remote default branch, set them up on the first session, report ports to each session, wake idle environments on the next prompt, and purge environments on removal:
 
@@ -134,6 +138,18 @@ These hooks in `~/.claude/settings.json` let wt create Claude's worktrees from t
   }
 }
 ```
+
+### bb
+
+`bb-plugin-wt` is a [bb](https://getbb.app) plugin that makes wt bb's worktree folder: a thread starts in a worktree `wt hook create` made, named after the thread's branch and locked while the thread lives, and archiving the thread removes it through `wt hook remove`. It registers under the id of bb's own Worktree plugin, the folder bb starts a thread in by default, so that plugin has to be off:
+
+```sh
+(cd bb-plugin-wt && npm install)
+bb plugin install ./bb-plugin-wt
+bb plugin disable environment-git-worktree
+```
+
+When bb's server does not find `wt` on its `PATH`, give the full path: `bb plugin config wt set command /path/to/wt`.
 
 ## Remote runs
 
