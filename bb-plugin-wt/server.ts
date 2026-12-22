@@ -14,15 +14,21 @@ const inputs = z
   .strict()
   .default({ branch: { kind: "default" }, folders: [] });
 
+// bb names a branch after up to 48 characters of the title and the whole thread id; three words and the id's end still tell threads apart
+function shortName(name: string) {
+  const [, prefix = "", title = "", id] = name.match(/^(.*\/)?(?:(.+)-)?[a-z]+_([a-z0-9]+)$/) ?? [];
+  return id ? prefix + [...title.split("-").filter(Boolean).slice(0, 3), id.slice(-4)].join("-") : name;
+}
+
 export default async function plugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
     command: { type: "string", label: "wt command, as a full path when bb does not find it", default: "wt" },
   });
   const machine = bb.hosts.experimental_client({ contract: hostContract });
 
-  async function create(c: PluginEnvironmentProviderCreateContext<{ gitCheckout: true }, typeof inputs>): Promise<PluginEnvironmentProviderCreateResult> {
+  async function create(c: PluginEnvironmentProviderCreateContext<{ gitCheckout: true }, typeof inputs>, branch?: string | null): Promise<PluginEnvironmentProviderCreateResult> {
     // the worktree's folder is named after its branch, so the thread's title has to settle first
-    const name = await c.branchName();
+    const name = branch ?? shortName(await c.branchName());
     c.report.step(`wt: creating worktree ${name}`);
     // read at each call, so a changed setting needs no reload
     const { command } = await settings.get();
@@ -42,8 +48,8 @@ export default async function plugin(bb: BbPluginApi) {
     requires: { gitCheckout: true },
     inputs,
     create,
-    // wt checks the thread's branch out again
-    restore: create,
+    // wt checks the thread's branch out again, by its recorded name: bb's changes with the title and the prefix setting
+    restore: (c) => create(c, c.previous.environment.branchName),
     async remove({ hostId, path, report, signal }) {
       if (!hostId || !path) return { status: "removed" };
       const { command } = await settings.get();
