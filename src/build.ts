@@ -18,7 +18,8 @@ async function builderSync(m: Mobile, repo: string, src: string) {
   const sha = capture('git', ['-C', src, 'rev-parse', 'HEAD']).stdout.trim();
   const { copy, deleted } = pending(src);
   if (!ok('bash', ['-c', resetTo(sha)], { cwd: m.builder, input: deleted })) return false;
-  if (!ok('rsync', ['-a', '--from0', '--files-from=-', `${src}/`, `${m.builder}/`], { input: copy })) return false;
+  // rsync 3.5 fails on an empty --files-from list, which a clean worktree gives
+  if (copy && !ok('rsync', ['-a', '--from0', '--files-from=-', `${src}/`, `${m.builder}/`], { input: copy })) return false;
   say('build: installing dependencies');
   for (const c of m.builderSetup) if (await run('bash', ['-c', c], { cwd: m.builder })) return false;
   return true;

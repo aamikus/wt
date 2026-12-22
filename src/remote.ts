@@ -62,7 +62,8 @@ function sync(w: Wt, { ssh, host, script }: ReturnType<typeof target>) {
   const envFiles = git('ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory').stdout
     .split('\0').filter((f) => /(^|\/)\.env[^/]*$/.test(f));
   const files = copy + envFiles.map((f) => `${f}\0`).join('');
-  check('rsync', capture('rsync', ['-a', '--from0', '--files-from=-', '-e', ssh.join(' '), `${w.path}/`, `${host}:${base}/${name}/`], { input: files }));
+  // rsync 3.5 fails on an empty --files-from list
+  if (files) check('rsync', capture('rsync', ['-a', '--from0', '--files-from=-', '-e', ssh.join(' '), `${w.path}/`, `${host}:${base}/${name}/`], { input: files }));
 }
 
 // syncs a worktree to the remote, then runs a shell command in its checkout there, after an
