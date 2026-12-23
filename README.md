@@ -141,7 +141,7 @@ These hooks in `~/.claude/settings.json` let wt create Claude's worktrees from t
 
 ### bb
 
-`bb-plugin-wt` is a [bb](https://getbb.app) plugin that makes wt bb's worktree folder: a thread starts in a worktree `wt hook create` made, named after the thread's branch (three words of its title and the end of its id, like `pick-up-work-wb26`) and locked while the thread lives, and archiving the thread removes it through `wt hook remove`. It registers under the id of bb's own Worktree plugin, the folder bb starts a thread in by default, so that plugin has to be off:
+`bb-plugin-wt` is a [bb](https://getbb.app) plugin that makes wt bb's worktree folder: a thread starts in a worktree `wt hook create` made, named after the thread's branch (three words of its title and the end of its id, like `pick-up-work-wb26`) and locked while the thread lives, and archiving the thread removes it through `wt hook remove`. Under the text box of a running thread it shows the worktree's folder name, and a click copies it. It registers under the id of bb's own Worktree plugin, the folder bb starts a thread in by default, so that plugin has to be off:
 
 ```sh
 (cd bb-plugin-wt && npm install)
