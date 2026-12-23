@@ -1,0 +1,28 @@
+[data-wt-name] {
+  cursor: pointer;
+  border-radius: 6px;
+}
+[data-wt-name]:hover {
+  background: var(--state-hover);
+  color: var(--foreground);
+}
+[data-wt-name]:focus-visible {
+  outline: 2px solid var(--ring);
+}
+[data-wt-name] > [data-option-display] {
+  display: none;
+}
+[data-wt-name]::after {
+  content: attr(data-wt-name);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-wt-copied]::after {
+  content: "Copied";
+}
+/* wt names a worktree after its branch, so the same name would show twice. */
+[data-wt-same-as-branch] + [data-promptbox-hide-branch-compact] {
+  display: none;
+}

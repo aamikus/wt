@@ -4,10 +4,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022"],
-    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "react"],
+    "jsx": "react-jsx",
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["contract.ts", "host.ts", "server.ts"]
+  "include": ["contract.ts", "host.ts", "server.ts", "app.tsx"]
 }
