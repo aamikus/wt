@@ -13,6 +13,7 @@ import { Die, now, shq } from '../src/util.ts';
 import { idleMinutes, tick } from '../src/idle.ts';
 import { foreignDeps } from '../src/devices.ts';
 import { purge } from '../src/up.ts';
+import { counterpart } from '../src/remote.ts';
 import { table } from '../src/inspect.ts';
 import { readSessions, sessionAt, sessionDirs } from '../src/claude.ts';
 
@@ -286,5 +287,17 @@ describe('desktop sessions', () => {
     expect(dirs.sort()).toEqual([join(app, 'Claude-Personal/claude-code-sessions'), join(app, 'Claude-Work/claude-code-sessions')]);
     expect(readSessions(dirs)?.map((s) => s.title).sort()).toEqual(['Claude-Personal', 'Claude-Work']);
     expect(sessionDirs(join(home, 'absent'))).toEqual([]);
+  });
+});
+
+describe('remote', () => {
+  const w = { repo: '/r/shop', name: 'fix', path: '/r/shop/.worktrees/fix' };
+  test('a path to copy back is the same file of the checkout on the remote', () => {
+    expect(counterpart(w, `${w.path}/web`, 'out/a.png')).toEqual({ local: `${w.path}/web/out/a.png`, remote: 'wt-runs/shop/fix/web/out/a.png' });
+    expect(counterpart(w, w.path, `${w.path}/..out/`)).toEqual({ local: `${w.path}/..out`, remote: 'wt-runs/shop/fix/..out' });
+  });
+  test('one outside the worktree is the same absolute path, and the whole worktree is refused', () => {
+    expect(counterpart(w, w.path, '/tmp/a.png')).toEqual({ local: '/tmp/a.png', remote: '/tmp/a.png' });
+    expect(() => counterpart(w, `${w.path}/web`, '..')).toThrow(Die);
   });
 });

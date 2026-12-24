@@ -37,7 +37,9 @@ function usage() {
   open                  reopen the app on the worktree's simulator and emulator, pointed at its metro
   build [android]       build and cache the ios (or android) dev client for the worktree's fingerprint
   build --remote        build the ios dev client on WT_REMOTE and cache it here
-  remote <command>...   run a command on WT_REMOTE against the worktree, uncommitted changes included
+  remote [--get <path>]... <command>...
+                        run a command on WT_REMOTE against the worktree, uncommitted changes included,
+                        and copy the files or folders named with --get back here
   clean [...]           remove the current repo's stale worktrees, branches and leftovers
                         (wt clean --help); outside any repo, ${repo}'s
   shell-init [<shell>]  the wt cd function and completion for ${SHELLS.join(', ')}:

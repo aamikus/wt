@@ -44,7 +44,7 @@ Commands act on the worktree containing the current directory, or on a named one
 | `wt open`                      | reopen the app on the worktree's simulator and emulator (`[mobile]`)    |
 | `wt build [android]`           | build and cache the iOS (or Android) dev client (`[mobile]`)            |
 | `wt build --remote`            | build the iOS dev client on `WT_REMOTE`, see below                      |
-| `wt remote <command>...`       | run a command on `WT_REMOTE` against the worktree, see below            |
+| `wt remote [--get <path>]... <command>...` | run a command on `WT_REMOTE` against the worktree and copy files back, see below |
 
 ## How it works
 
@@ -163,7 +163,10 @@ Each worktree gets a checkout in `~/wt-runs/<repo>/<name>` on the remote, kept b
 wt remote env STRAP_TEST_WORKERS=2 ios/scripts/test.sh quick
 wt remote pnpm --filter @acme/mobile test:unit
 wt remote bash -c 'make test && tail -50 build/test.log'
+wt remote --get out/shots --get /tmp/page.png node tools/shots.ts
 ```
+
+`--get <path>`, before the command and as often as needed, copies a file or folder back to the same place here once the command ends, also when it fails. It can be git-ignored, or an absolute path outside the worktree; quoted, its last part can have wildcards (`--get 'out/*.png'`). It overwrites what is here and deletes nothing. A path that cannot be copied is reported, and makes a run that succeeded exit with an error. Other ignored files are not copied, in either direction.
 
 `wt build --remote` builds a repo's iOS dev client there the same way and caches it here under the worktree's fingerprint, as a local build would; the remote needs Xcode and CocoaPods, and builds one at a time.
 

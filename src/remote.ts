@@ -1,8 +1,8 @@
 // runs a command on another machine against a worktree as it is on disk, uncommitted changes
 // included. WT_REMOTE is an ssh command line ending in the destination, such as "ssh m1" or
 // "ssh -p 2222 me@box"; git and rsync reach the machine through the same command
-import { existsSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { defaultRef } from './base.ts';
 import { LOCKFILES } from './config.ts';
 import { WT_HOME } from './env.ts';
@@ -66,9 +66,18 @@ function sync(w: Wt, { ssh, host, script }: ReturnType<typeof target>) {
   if (files) check('rsync', capture('rsync', ['-a', '--from0', '--files-from=-', '-e', ssh.join(' '), `${w.path}/`, `${host}:${base}/${name}/`], { input: files }));
 }
 
+// where a path given in cwd is here and on the remote: the same file of the worktree's checkout
+// there, or outside the worktree the same absolute path
+export function counterpart(w: Wt, cwd: string, path: string) {
+  const local = resolve(cwd, path);
+  const inside = relative(w.path, local) || die('--get takes files or folders in the worktree, not all of it');
+  const outside = isAbsolute(inside) || inside.split('/')[0] === '..';
+  return { local, remote: outside ? local : join(baseOf(w), w.name, inside) };
+}
+
 // syncs a worktree to the remote, then runs a shell command in its checkout there, after an
-// install when the lockfile changed
-export async function remoteRun(w: Wt, command: string) {
+// install when the lockfile changed; the files in get are copied here even when the command fails
+export async function remoteRun(w: Wt, command: string, get: ReturnType<typeof counterpart>[] = []) {
   const t = target();
   const base = baseOf(w);
   const name = w.name;
@@ -83,17 +92,28 @@ export async function remoteRun(w: Wt, command: string) {
     sync(w, t);
     say(`remote: synced to ${t.host}:${base}/${name} in ${Math.round((Date.now() - start) / 1000)}s`);
     // a terminal on the remote ends the command when the connection drops
-    return interactive(t.ssh[0], t.script(`cd ${base}/${name} && ${install}${command}`, ['-tt']));
+    let code = interactive(t.ssh[0], t.script(`cd ${base}/${name} && ${install}${command}`, ['-tt']));
+    for (const { local, remote } of get) {
+      mkdirSync(dirname(local), { recursive: true });
+      const r = capture('rsync', ['-a', '-e', t.ssh.join(' '), `${t.host}:${remote}`, `${dirname(local)}/`]);
+      say(r.code ? `remote: could not copy ${remote}: ${r.stderr.trim().split('\n')[0]}` : `remote: copied ${local}`);
+      code ||= r.code;
+    }
+    return code;
   } finally {
     unlock(l);
   }
 }
 
 export async function cmdRemote(args: string[]) {
-  if (!args.length) die('usage: wt remote <command> [args]');
+  const usage = 'usage: wt remote [--get <path>]... <command> [args]';
+  const get: string[] = [];
+  while (args[0] === '--get') get.push(args[1] || die(usage)), (args = args.slice(2));
+  if (!args.length) die(usage);
   const w = checkoutAt(process.cwd()) ?? die('not inside a git checkout');
-  const cwd = relative(w.path, canonical(process.cwd())) || '.';
-  return remoteRun(w, `cd ${shq(cwd)} && exec ${args.map(shq).join(' ')}`);
+  const here = canonical(process.cwd());
+  const cwd = relative(w.path, here) || '.';
+  return remoteRun(w, `cd ${shq(cwd)} && exec ${args.map(shq).join(' ')}`, get.map((p) => counterpart(w, here, p)));
 }
 
 // copies a path under the remote home into a local directory
