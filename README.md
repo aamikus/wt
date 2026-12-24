@@ -122,7 +122,7 @@ A heavy backend shouldn't run once per worktree. With `base = true`, wt keeps a 
 
 ## Hooks (optional)
 
-A tool that runs agents hands its worktrees to wt through four commands, each reading one JSON object on stdin: `wt hook create` (`name`, and `cwd` for the repo) makes the worktree from the fresh remote default branch and prints its path, `wt hook remove` (`worktree_path`) removes it unless it holds uncommitted work, and `wt hook session-start` and `wt hook prompt` (`cwd`) set a worktree up and wake its environment.
+A tool that runs agents hands its worktrees to wt through four commands, each reading one JSON object on stdin: `wt hook create` (`name`, and `cwd` for the repo) makes the worktree from the fresh remote default branch and prints its path, `wt hook remove` (`worktree_path`) removes it, or with uncommitted work in it only stops what runs there, and `wt hook session-start` and `wt hook prompt` (`cwd`) set a worktree up and wake its environment.
 
 ### Claude Code
 
@@ -141,7 +141,7 @@ These hooks in `~/.claude/settings.json` let wt create Claude's worktrees from t
 
 ### bb
 
-`bb-plugin-wt` is a [bb](https://getbb.app) plugin that makes wt bb's worktree folder: a thread starts in a worktree `wt hook create` made, named after the thread's branch (three words of its title and the end of its id, like `pick-up-work-wb26`) and locked while the thread lives, and archiving the thread removes it through `wt hook remove`. Under the text box of a running thread it shows the worktree's folder name, and a click copies it. It registers under the id of bb's own Worktree plugin, the folder bb starts a thread in by default, so that plugin has to be off:
+`bb-plugin-wt` is a [bb](https://getbb.app) plugin that makes wt bb's worktree folder: a thread starts in a worktree `wt hook create` made, named after the thread's branch (three words of its title and the end of its id, like `pick-up-work-wb26`) and locked while the thread lives, and archiving its last thread removes it through `wt hook remove`, or only stops its processes while it holds uncommitted work. Under the text box of a running thread it shows the worktree's folder name, and a click copies it. It registers under the id of bb's own Worktree plugin, the folder bb starts a thread in by default, so that plugin has to be off:
 
 ```sh
 (cd bb-plugin-wt && npm install)

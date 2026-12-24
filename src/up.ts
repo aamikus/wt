@@ -222,15 +222,21 @@ export function cmdDown(name?: string, quiet = false) {
 // the environment whose worktree is at path
 const stateAt = (path: string) => names().find((n) => get(n, 'path') && canonical(get(n, 'path')) === canonical(path));
 
+// stops what runs in the worktree at path: the tmux session of its environment n and the
+// processes agents left behind
+export function stopWorktree(path: string, n?: string) {
+  // wt's own processes are told apart only while their tmux session is there
+  const own = new Set(readProcs().filter((p) => p.own).map((p) => p.pid));
+  if (n) capture('tmux', ['kill-session', '-t', target(n)]);
+  stopLeftovers([path], readProcs().map((p) => ({ ...p, own: p.own || own.has(p.pid) })));
+}
+
 // everything wt owns for the worktree at path: tmux session, processes, simulator, avd,
 // DerivedData, state. n names its environment when the state predates saved paths
 export function purge(path: string, n = stateAt(path)) {
   if (!isAbsolute(path)) die('purge needs an absolute worktree path');
   remoteForget(path);
-  // wt's own processes are told apart only while their tmux session is there
-  const own = new Set(readProcs().filter((p) => p.own).map((p) => p.pid));
-  if (n) capture('tmux', ['kill-session', '-t', target(n)]);
-  stopLeftovers([path], readProcs().map((p) => ({ ...p, own: p.own || own.has(p.pid) })));
+  stopWorktree(path, n);
   const paths = n ? purgeDevices(n) : [];
   for (const d of derivedData()) if (d.workspace.startsWith(`${path}/`)) paths.push(d.dir);
   trash(paths);

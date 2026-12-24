@@ -4,7 +4,7 @@ import { CORE, SELF, WT_HOME } from './env.ts';
 import { summary } from './inspect.ts';
 import { defaultRepo, profileFor } from './profile.ts';
 import { get, touch } from './state.ts';
-import { cmdDown } from './up.ts';
+import { cmdDown, stopWorktree } from './up.ts';
 import { capture, die, out, stamp } from './util.ts';
 import { resolve, worktreeAt, type Wt } from './worktree.ts';
 import { idleMinutes } from './idle.ts';
@@ -81,6 +81,8 @@ export function hookRemove(raw: string) {
   appendFileSync(HOOKS_LOG, r.stdout + r.stderr);
   process.stderr.write(r.stderr);
   if (!r.code) return 0;
+  // the folder stays for its uncommitted work, but nothing goes on running in it
+  stopWorktree(w.path, w.name);
   cmdDown(w.name, true);
   return 1;
 }

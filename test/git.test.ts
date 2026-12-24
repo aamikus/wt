@@ -222,6 +222,8 @@ describe('hooks', () => {
   const hook = (event: string, input: object) =>
     Bun.spawnSync([process.execPath, main, 'hook', event], { stdin: Buffer.from(JSON.stringify(input)), env: process.env });
 
+  const alive = (pid: number) => Bun.spawnSync(['kill', '-0', String(pid)]).exitCode === 0;
+
   test('payload fields: the first non-empty string wins', () => {
     const j = payload('{"worktree_path":"","path":"/p","n":1}');
     expect(field(j, 'worktree_path', 'path')).toBe('/p');
@@ -261,7 +263,7 @@ describe('hooks', () => {
     expect(git(wtDir(r, 'old'), 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('old');
   });
 
-  test('remove takes a merged worktree with its branch, and refuses a dirty one', () => {
+  test('remove takes a merged worktree with its branch, and refuses a dirty one but stops what runs in it', async () => {
     const r = repo();
     const merged = worktree(r, 'gone');
     expect(hook('remove', { worktree_path: merged }).exitCode).toBe(0);
@@ -269,8 +271,12 @@ describe('hooks', () => {
     expect(git(r, 'branch', '--list', 'gone')).toBe('');
     const dirty = worktree(r, 'kept');
     writeFileSync(join(dirty, 'scratch'), 'x');
+    // a server an agent left running in it: its parent is gone and it has no terminal
+    const left = Number(Bun.spawnSync(['python3', '-c', 'import subprocess; print(subprocess.Popen(["sleep", "60"], start_new_session=True, stdout=subprocess.DEVNULL).pid)'], { cwd: dirty }).stdout.toString());
     expect(hook('remove', { worktree_path: dirty }).exitCode).toBe(1);
     expect(existsSync(dirty)).toBe(true);
+    for (let i = 0; i < 20 && alive(left); i++) await Bun.sleep(100);
+    expect(alive(left)).toBe(false);
   });
 
   test('a prompt wakes an environment the idle watcher stopped, and ignores a worktree without one', () => {

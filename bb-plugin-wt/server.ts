@@ -20,6 +20,9 @@ function shortName(name: string) {
   return id ? prefix + [...title.split("-").filter(Boolean).slice(0, 3), id.slice(-4)].join("-") : name;
 }
 
+// a worktree with its dependencies installed takes minutes to delete on a busy machine; bb gives a call 30 seconds
+const REMOVE_MS = 15 * 60_000;
+
 export default async function plugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
     command: { type: "string", label: "wt command, as a full path when bb does not find it", default: "wt" },
@@ -53,7 +56,7 @@ export default async function plugin(bb: BbPluginApi) {
     async remove({ hostId, path, report, signal }) {
       if (!hostId || !path) return { status: "removed" };
       const { command } = await settings.get();
-      const gone = await machine.call("remove", { command, path }, { hostId, signal });
+      const gone = await machine.call("remove", { command, path }, { hostId, signal, timeoutMs: REMOVE_MS });
       // wt keeps a worktree with uncommitted work, and `wt clean` takes it later
       if (!gone.removed) report.log(`wt kept ${path}: ${gone.log}`);
       return { status: "removed" };
