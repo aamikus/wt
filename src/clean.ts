@@ -30,7 +30,7 @@ export interface Facts {
 interface Pr {
   number: number;
   headRefOid: string;
-  baseRefName: string;
+  mergeCommit: { oid: string } | null;
   mergedAt: string;
 }
 
@@ -51,9 +51,9 @@ a worktree is in use while a program wt did not start runs in it, or while a Cla
 session that is not archived sits in it or wrote its branch. in-use worktrees are locked while
 ${CORE} prunes, so they stay, and so does one that git worktree lock already holds.
 
-a worktree also goes once a pull request with exactly its commits reached the default branch,
-on its own or through the stack it was merged into, --min-age ago. one
-with uncommitted changes or commits found nowhere else always stays, and the report says why.
+a worktree also goes once a pull request with exactly its commits was merged --min-age ago and
+its merge commit is on the default branch. one with uncommitted changes or commits found nowhere
+else always stays, and the report says why.
 `;
 
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
@@ -184,7 +184,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
   let asked = true;
   const prs = given.prs ?? ((branch: string): Pr[] | undefined => {
     if (!github) return [];
-    const r = capture('gh', ['pr', 'list', '--state', 'merged', '--head', branch, '--json', 'number,headRefOid,baseRefName,mergedAt'], { cwd: root });
+    const r = capture('gh', ['pr', 'list', '--state', 'merged', '--head', branch, '--json', 'number,headRefOid,mergeCommit,mergedAt'], { cwd: root });
     try {
       return r.code ? undefined : (JSON.parse(r.stdout) as Pr[]);
     } catch {}
@@ -196,11 +196,10 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     io.err('wt clean: GitHub cannot be asked for merged pull requests (gh), so their worktrees stay\n');
     return [];
   };
-  // a stacked one is on the default branch once the branch it was merged into got there after it
-  const landed = (pr: Pr, depth = 0): boolean =>
-    !!origin &&
-    (origin === `origin/${pr.baseRefName}` ||
-      (depth < 20 && mergedPrs(pr.baseRefName).some((p) => Date.parse(p.mergedAt) >= Date.parse(pr.mergedAt) && landed(p, depth + 1))));
+  // a stacked one names another base, so what counts is that its merge commit is on the default branch
+  const landed = (pr: Pr) => !!origin && !!pr.mergeCommit?.oid && !git('merge-base', '--is-ancestor', pr.mergeCommit.oid, origin).code;
+  // an unknown time is never old enough
+  const isOld = (ms: number) => Date.now() - ms >= minAgeMs;
 
   const headOf = (p: string) => git('-C', p, 'rev-parse', '--verify', '--quiet', 'HEAD').stdout.trim();
   // undefined when git cannot say, which is no reason to call it clean
@@ -208,9 +207,11 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     const r = git('-C', p, 'status', '--porcelain', '--untracked-files=normal');
     return r.code ? undefined : lines(r.stdout);
   };
+  const branchOf = (p: string) => git('-C', p, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim();
   const isYoung = (p: string) => {
     const dir = git('-C', p, 'rev-parse', '--absolute-git-dir').stdout.trim();
-    return !dir || Date.now() - statSync(dir).birthtimeMs < minAgeMs;
+    const st = dir ? statSync(dir, { throwIfNoEntry: false }) : undefined;
+    return !st || !isOld(st.birthtimeMs || st.mtimeMs);
   };
 
   // why a worktree nobody uses stays although prune passed it by; without a reason it goes here
@@ -221,7 +222,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     if (dirty.length) return `${dirty.length} uncommitted: ${dirty.slice(0, 3).map((l) => l.slice(3)).join(', ')}${dirty.length > 3 ? ', …' : ''}`;
     if (isYoung(w.path)) return `younger than ${minAge || '1d'}`;
     const pr = w.branch ? mergedPrs(w.branch).find((p) => p.headRefOid === head && landed(p)) : undefined;
-    if (pr && Date.now() - Date.parse(pr.mergedAt) < minAgeMs!) return `#${pr.number} was merged less than ${minAge || '1d'} ago`;
+    if (pr && !isOld(Date.parse(pr.mergedAt))) return `#${pr.number} was merged less than ${minAge || '1d'} ago`;
     if (pr) return apply ? removeMerged(w, head, pr) : void io.out(`○ ${w.branch} — #${pr.number} was merged\n`);
     const ahead = git('rev-list', '--count', `${origin || 'HEAD'}..${head}`).stdout.trim();
     return `${ahead} commit${ahead === '1' ? '' : 's'} not in ${origin || 'the main checkout'}${w.branch ? '' : ', on a detached HEAD'}`;
@@ -233,10 +234,10 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     const now = { procs: given.procs ?? readProcs(), sessions: 'sessions' in given ? given.sessions : readSessions() };
     const why = now.sessions ? inUse(w.path, w.branch, now) : 'desktop sessions cannot be read';
     if (why) return `in use — ${why}`;
-    if (headOf(w.path) !== head || changes(w.path)?.length !== 0) return 'changed while this ran';
+    if (headOf(w.path) !== head || branchOf(w.path) !== w.branch || changes(w.path)?.length !== 0) return 'changed while this ran';
     if (core('remove', w.path, '--foreground', '--no-delete-branch')) return `#${pr.number} was merged, but removing it failed`;
-    git('update-ref', '-d', `refs/heads/${w.branch}`, head);
-    io.out(`✓ Removed ${w.branch}: #${pr.number} was merged\n`);
+    const kept = git('update-ref', '-d', `refs/heads/${w.branch}`, head).code;
+    io.out(`✓ Removed ${w.branch}: #${pr.number} was merged${kept ? ', its branch has moved and stays' : ''}\n`);
   }
 
   const staying: Row[] = [];
@@ -294,7 +295,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     if (!isAbsolute(get(n, 'path') || repo) || inUse(p, '')) continue;
     if (repo === root) {
       going.push(['wt env', n, 'worktree gone, tmux session, simulator and emulator go too']);
-    } else if (existsSync(repo) || repo.startsWith('/Volumes/')) continue;
+    } else if (existsSync(repo) || [repo, p].some((d) => d.startsWith('/Volumes/'))) continue;
     else homeless.push(n);
     finalPurge.push({ path: p, name: n });
   }
@@ -347,7 +348,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
       const r = capture(CORE, ['step', 'prune', '--dry-run', '--format=json', ...age], { cwd: root });
       io.out(r.stderr);
       for (const c of r.code ? [] : (JSON.parse(r.stdout) as Candidate[])) {
-        if (c.kind === 'worktree' && c.path) taken.add(c.path);
+        if (c.kind === 'worktree' && c.path) taken.add(canonical(c.path));
         io.out(`○ ${c.branch ?? basename(c.path ?? '')}${c.kind === 'worktree' ? '' : ' (branch only)'} — ${c.reason} ${c.target}\n`);
       }
     }
@@ -355,7 +356,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     for (const p of locked) git('worktree', 'unlock', p);
   }
   for (const w of idle) {
-    if (!existsSync(w.path) || taken.has(w.path)) continue;
+    if (!existsSync(w.path) || taken.has(canonical(w.path))) continue;
     const why = stays(w);
     if (why) staying.push(['worktree', basename(w.path), why]);
   }

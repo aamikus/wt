@@ -116,8 +116,8 @@ describe('clean', () => {
       ],
       derived: ['Stale-abc', 'wt-builder'].map((d) => ({ dir: join(dd, d), workspace: join(dd, 'gone', d, 'App.xcworkspace') })),
       prs: (branch) =>
-        branch === 'pr' ? [{ number: 5, headRefOid: git(r, 'rev-parse', 'pr'), baseRefName: 'main', mergedAt: '2020-01-01T00:00:00Z' }]
-        : branch === 'pr-more' ? [{ number: 6, headRefOid: git(r, 'rev-parse', 'main'), baseRefName: 'main', mergedAt: '2020-01-01T00:00:00Z' }]
+        branch === 'pr' ? [{ number: 5, headRefOid: git(r, 'rev-parse', 'pr'), mergeCommit: { oid: git(r, 'rev-parse', 'origin/main') }, mergedAt: '2020-01-01T00:00:00Z' }]
+        : branch === 'pr-more' ? [{ number: 6, headRefOid: git(r, 'rev-parse', 'main'), mergeCommit: { oid: git(r, 'rev-parse', 'origin/main') }, mergedAt: '2020-01-01T00:00:00Z' }]
         : [],
       sessions: [{ title: 'busy one', cwd: wtDir(r, 'busy'), branches: [], folders: [], active: 0 }],
     };
@@ -185,7 +185,7 @@ describe('clean', () => {
 });
 
 describe('clean and merged pull requests', () => {
-  const pr = (r: string, branch: string, more: object = {}) => ({ number: 7, headRefOid: git(r, 'rev-parse', branch), baseRefName: 'main', mergedAt: '2020-01-01T00:00:00Z', ...more });
+  const pr = (r: string, branch: string, more: object = {}) => ({ number: 7, headRefOid: git(r, 'rev-parse', branch), mergeCommit: { oid: git(r, 'rev-parse', 'origin/main') }, mergedAt: '2020-01-01T00:00:00Z', ...more });
   const none: Partial<Facts> = { procs: [], derived: [], sessions: [] };
   const run = async (r: string, prs: Facts['prs'], args = ['--yes', '--min-age=0s'], more: Partial<Facts> = {}) => {
     const o = io();
@@ -204,18 +204,26 @@ describe('clean and merged pull requests', () => {
     }
   });
 
-  test('one merged into another branch goes only once that branch reached main after it', async () => {
+  test('one goes only when its merge commit is on main, whatever branch it was merged into', async () => {
     const r = repo();
-    for (const n of ['landed', 'waiting', 'too-late']) commit(worktree(r, n), n);
-    const stack: Record<string, object> = {
-      landed: { baseRefName: 'low' }, low: { mergedAt: '2020-01-02T00:00:00Z' },
-      waiting: { baseRefName: 'open' },
-      'too-late': { baseRefName: 'early' }, early: { mergedAt: '2019-01-01T00:00:00Z' },
-    };
-    const t = await run(r, (b) => (stack[b] ? [pr(r, ['low', 'early'].includes(b) ? 'main' : b, stack[b])] : []));
+    for (const n of ['landed', 'waiting', 'unknown', 'undated']) commit(worktree(r, n), n);
+    const more: Record<string, object> = { landed: {}, waiting: { mergeCommit: { oid: git(r, 'rev-parse', 'waiting') } }, unknown: { mergeCommit: null }, undated: { mergedAt: '' } };
+    const t = await run(r, (b) => [pr(r, b, more[b])]);
     expect(existsSync(wtDir(r, 'landed'))).toBe(false);
     expect(has(r, 'landed')).toBe(false);
-    for (const n of ['waiting', 'too-late']) expect(row(t, 'worktree', n)).toBe(`worktree ${n} 1 commit not in origin/main`);
+    for (const n of ['waiting', 'unknown']) expect(row(t, 'worktree', n)).toBe(`worktree ${n} 1 commit not in origin/main`);
+    expect(existsSync(wtDir(r, 'undated'))).toBe(true);
+  });
+
+  test('a worktree switched to another branch meanwhile stays', async () => {
+    const r = repo();
+    commit(worktree(r, 'old-name'), 'o');
+    await run(r, (b) => {
+      const merged = [pr(r, b)];
+      git(wtDir(r, b), 'checkout', '-q', '-b', 'new-name');
+      return merged;
+    });
+    expect(existsSync(wtDir(r, 'old-name'))).toBe(true);
   });
 
   test('work that starts while GitHub is asked keeps the worktree and its branch', async () => {
