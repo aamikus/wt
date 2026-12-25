@@ -152,8 +152,9 @@ export function lsData() {
   const avds = runningAvds();
   const found = allWorktrees(knownRepos());
   const live = sessions();
-  // one that still runs is listed even without its worktree
-  const gone = new Set(names().filter((n) => isGone(n) && !live.has(n)));
+  const listed = new Set(found.map((w) => w.path));
+  // one that still runs, or that git still lists, is shown even without its folder
+  const gone = new Set(names().filter((n) => isGone(n) && !live.has(n) && !listed.has(canonical(get(n, 'path') || wtPath(get(n, 'repo'), n)))));
   const worktrees: WorktreeEntry[] = names().filter((n) => !gone.has(n)).map((n) => {
     const u = get(n, 'sim');
     const device = (kind: string) =>
@@ -169,7 +170,7 @@ export function lsData() {
       path,
       profiles: words(get(n, 'profiles')),
       setup: setupOf(runningUp(n) ? 'running' : get(n, 'setup')),
-      asleep: t && !sessAlive(n) ? t : null,
+      asleep: t && !live.has(n) ? t : null,
       services: serviceStates(n, (p) => ports.has(p), device),
     };
   });

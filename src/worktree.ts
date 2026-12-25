@@ -17,7 +17,11 @@ export interface Wt {
   prunable?: string;
 }
 
-export const canonical = (p: string) => existsSync(p) ? realpathSync(p) : absolute(p);
+// a path that is gone keeps its missing end, on its nearest existing folder's real path
+export function canonical(p: string): string {
+  const a = absolute(p);
+  return existsSync(a) ? realpathSync(a) : dirname(a) === a ? a : join(canonical(dirname(a)), basename(a));
+}
 
 function gitWorktrees(cwd: string) {
   const r = capture('git', ['worktree', 'list', '--porcelain', '-z'], { cwd });
@@ -111,8 +115,10 @@ export function forgetGoneRepos() {
   const all = listedRepos();
   const kept = [...new Set(all)].filter((r) => existsSync(r) || r.startsWith('/Volumes/'));
   if (kept.length === all.length) return;
-  writeFileSync(`${REPOS}.new`, kept.map((r) => `${r}\n`).join(''));
-  renameSync(`${REPOS}.new`, REPOS);
+  // one name per process, as sweeps can overlap
+  const next = `${REPOS}.${process.pid}`;
+  writeFileSync(next, kept.map((r) => `${r}\n`).join(''));
+  renameSync(next, REPOS);
 }
 
 // every repo wt has run in, has a profile for, or keeps an environment of

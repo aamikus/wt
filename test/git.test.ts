@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { clean, type Facts, type Io } from '../src/clean.ts';
+import { ageMs, clean, type Facts, type Io } from '../src/clean.ts';
 import { registry, type RepoProfile } from '../src/profile.ts';
 import type { WorktreeEntry } from '../src/inspect.ts';
 import { field, payload } from '../src/hooks.ts';
@@ -116,8 +116,8 @@ describe('clean', () => {
       ],
       derived: ['Stale-abc', 'wt-builder'].map((d) => ({ dir: join(dd, d), workspace: join(dd, 'gone', d, 'App.xcworkspace') })),
       prs: (branch) =>
-        branch === 'pr' ? [{ number: 5, headRefOid: git(r, 'rev-parse', 'pr'), mergedAt: '2020-01-01T00:00:00Z' }]
-        : branch === 'pr-more' ? [{ number: 6, headRefOid: git(r, 'rev-parse', 'main'), mergedAt: '2020-01-01T00:00:00Z' }]
+        branch === 'pr' ? [{ number: 5, headRefOid: git(r, 'rev-parse', 'pr'), baseRefName: 'main', mergedAt: '2020-01-01T00:00:00Z' }]
+        : branch === 'pr-more' ? [{ number: 6, headRefOid: git(r, 'rev-parse', 'main'), baseRefName: 'main', mergedAt: '2020-01-01T00:00:00Z' }]
         : [],
       sessions: [{ title: 'busy one', cwd: wtDir(r, 'busy'), branches: [], folders: [], active: 0 }],
     };
@@ -182,6 +182,70 @@ describe('clean', () => {
     expect(existsSync(facts.derived![1].dir)).toBe(true);
     expect(locks()).toEqual([]);
   }, 20_000);
+});
+
+describe('clean and merged pull requests', () => {
+  const pr = (r: string, branch: string, more: object = {}) => ({ number: 7, headRefOid: git(r, 'rev-parse', branch), baseRefName: 'main', mergedAt: '2020-01-01T00:00:00Z', ...more });
+  const none: Partial<Facts> = { procs: [], derived: [], sessions: [] };
+  const run = async (r: string, prs: Facts['prs'], args = ['--yes', '--min-age=0s'], more: Partial<Facts> = {}) => {
+    const o = io();
+    await clean(['--no-fetch', ...args], r, o, { ...none, prs, ...more });
+    return o.text();
+  };
+  const has = (r: string, b: string) => git(r, 'branch', '--list', b) !== '';
+
+  test('a new worktree on a branch merged long ago stays until it is old enough itself', async () => {
+    const r = repo();
+    for (const n of ['one', 'two', 'three']) commit(worktree(r, n), n);
+    const t = await run(r, (b) => [pr(r, b)], ['--yes']);
+    for (const n of ['one', 'two', 'three']) {
+      expect(row(t, 'worktree', n)).toBe(`worktree ${n} younger than 1d`);
+      expect(existsSync(wtDir(r, n))).toBe(true);
+    }
+  });
+
+  test('one merged into another branch goes only once that branch reached main after it', async () => {
+    const r = repo();
+    for (const n of ['landed', 'waiting', 'too-late']) commit(worktree(r, n), n);
+    const stack: Record<string, object> = {
+      landed: { baseRefName: 'low' }, low: { mergedAt: '2020-01-02T00:00:00Z' },
+      waiting: { baseRefName: 'open' },
+      'too-late': { baseRefName: 'early' }, early: { mergedAt: '2019-01-01T00:00:00Z' },
+    };
+    const t = await run(r, (b) => (stack[b] ? [pr(r, ['low', 'early'].includes(b) ? 'main' : b, stack[b])] : []));
+    expect(existsSync(wtDir(r, 'landed'))).toBe(false);
+    expect(has(r, 'landed')).toBe(false);
+    for (const n of ['waiting', 'too-late']) expect(row(t, 'worktree', n)).toBe(`worktree ${n} 1 commit not in origin/main`);
+  });
+
+  test('work that starts while GitHub is asked keeps the worktree and its branch', async () => {
+    const r = repo();
+    commit(worktree(r, 'racy'), 'a');
+    const t = await run(r, (b) => {
+      const merged = [pr(r, b)];
+      commit(wtDir(r, b), 'later');
+      return merged;
+    });
+    expect(row(t, 'worktree', 'racy')).toBe('worktree racy changed while this ran');
+    expect(existsSync(join(wtDir(r, 'racy'), 'later'))).toBe(true);
+  });
+
+  test('GitHub out of reach, a dirty tree and a hidden untracked file all keep it', async () => {
+    const r = repo();
+    commit(worktree(r, 'done'), 'd');
+    const t = await run(r, () => undefined);
+    expect(t).toContain('GitHub cannot be asked');
+    git(r, 'config', 'status.showUntrackedFiles', 'no');
+    writeFileSync(join(wtDir(r, 'done'), 'note'), 'x');
+    expect(row(await run(r, (b) => [pr(r, b)]), 'worktree', 'done')).toBe('worktree done 1 uncommitted: note');
+    expect(existsSync(wtDir(r, 'done'))).toBe(true);
+  });
+
+  test('ages read as wtcore reads them, and anything else is refused', async () => {
+    expect(['0', '30m', '1d', '3days', '2 weeks', '1h30m'].map((s) => ageMs(s)! / 60_000)).toEqual([0, 30, 1440, 4320, 20160, 90]);
+    for (const s of ['', 'soon', '3', '1d!', '5ms']) expect(ageMs(s)).toBeUndefined();
+    expect(await clean(['--min-age=soon'], repo(), io(), none)).toBe(2);
+  });
 });
 
 describe('changed files', () => {

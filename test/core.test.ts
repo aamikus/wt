@@ -270,6 +270,18 @@ describe('remove hook', () => {
     expect(hookRemove(JSON.stringify({ worktree_path: path }))).toBe(0);
     expect(existsSync(join(WT_HOME, 'late'))).toBe(false);
   });
+
+  test('finds it through a symlinked path, and by name alone', () => {
+    const real = realpathSync(mkdtempSync(join(tmpdir(), 'wt-hook-')));
+    const link = `${real}-link`;
+    symlinkSync(real, link);
+    for (const [n, payload] of [['by-link', { worktree_path: join(link, 'repo/by-link') }], ['by-name', { worktree_name: 'by-name' }]] as const) {
+      put(n, 'path', join(real, 'repo', n));
+      put(n, 'repo', join(real, 'repo'));
+      expect(hookRemove(JSON.stringify(payload))).toBe(0);
+      expect(existsSync(join(WT_HOME, n))).toBe(false);
+    }
+  });
 });
 
 describe('desktop sessions', () => {

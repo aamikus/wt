@@ -104,8 +104,9 @@ export async function cmdUp(args: string[]) {
   let slot: number | undefined;
   let cur: string;
   try {
-    put(w.name, 'repo', w.repo);
+    // path first: clean takes an environment with a repo and no worktree for a leftover
     put(w.name, 'path', w.path);
+    put(w.name, 'repo', w.repo);
     const ports: Record<string, number> = JSON.parse(get(w.name, 'ports') || '{}');
     for (const [k, s] of Object.entries(rp.services)) if (s.portOffset !== undefined) ports[offsetKey(k, s)] = s.portOffset;
     put(w.name, 'ports', JSON.stringify(ports));
