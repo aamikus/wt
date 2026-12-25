@@ -60,7 +60,8 @@ function iosBuild(m: Mobile, derived: string, xlog: string) {
     `{ [ -e ios/${m.iosApp}.xcworkspace ] || { echo "build: prebuild produced no workspace, pod install failed above"; exit 1; }; }`,
     `echo "$(date +%T) build: xcodebuild (log: ${xlog})"`,
     'cd ios',
-    `{ RCT_NO_LAUNCH_PACKAGER=1 xcodebuild -workspace ${m.iosApp}.xcworkspace -scheme ${m.iosApp} -configuration Debug \
+    // macOS allows no sandbox inside another, so in a sandboxed shell xcodebuild must not start its own
+    `{ RCT_NO_LAUNCH_PACKAGER=1 xcodebuild $(sandbox-exec -p '(version 1)(allow default)' true 2>/dev/null || echo -IDEPackageSupportDisableManifestSandbox=YES -IDEPackageSupportDisablePluginExecutionSandbox=YES) -workspace ${m.iosApp}.xcworkspace -scheme ${m.iosApp} -configuration Debug \
 -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "${derived}" build >"${xlog}" 2>&1 \
 || { grep -E 'error:|BUILD FAILED' "${xlog}" | tail -20; exit 1; }; }`,
   ].join(' && ');
