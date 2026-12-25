@@ -88,10 +88,20 @@ describe('clean', () => {
     writeFileSync(join(wtDir(r, 'dirty'), 'scratch'), 'x');
     worktree(r, 'busy');
     worktree(r, 'agent');
+    // its pull request was squash-merged and main moved on; the other one got a commit after that
+    commit(worktree(r, 'pr'), 'p');
+    commit(worktree(r, 'pr-more'), 'q');
     // a leftover dir that is not a worktree, and an environment whose worktree is gone
     mkdirSync(wtDir(r, 'orphan'), { recursive: true });
     mkdirSync(join(home, 'ghost'), { recursive: true });
     writeFileSync(join(home, 'ghost/repo'), `${r}\n`);
+    // environments whose whole repo is gone, and one on a volume that is not mounted
+    for (const [n, at] of [['lost-1', '/nowhere/a'], ['lost-2', '/nowhere/b'], ['away', '/Volumes/wt-no-such-volume/a']]) {
+      mkdirSync(join(home, n), { recursive: true });
+      writeFileSync(join(home, n, 'repo'), `${at}\n`);
+      writeFileSync(join(home, n, 'path'), `${at}/.worktrees/${n}\n`);
+    }
+    writeFileSync(join(home, 'repos'), `${r}\n/nowhere/a\n${r}\n`);
     // DerivedData whose workspaces are gone: a stale one, and a builder's build cache
     const dd = tmp();
     mkdirSync(join(dd, 'Stale-abc'));
@@ -105,6 +115,10 @@ describe('clean', () => {
         { pid: '9', ppid: '5', cmd: 'node', tty: 'ttys001', cwd: wtDir(r, 'squashed'), own: true },
       ],
       derived: ['Stale-abc', 'wt-builder'].map((d) => ({ dir: join(dd, d), workspace: join(dd, 'gone', d, 'App.xcworkspace') })),
+      prs: (branch) =>
+        branch === 'pr' ? [{ number: 5, headRefOid: git(r, 'rev-parse', 'pr'), mergedAt: '2020-01-01T00:00:00Z' }]
+        : branch === 'pr-more' ? [{ number: 6, headRefOid: git(r, 'rev-parse', 'main'), mergedAt: '2020-01-01T00:00:00Z' }]
+        : [],
       sessions: [{ title: 'busy one', cwd: wtDir(r, 'busy'), branches: [], folders: [], active: 0 }],
     };
   });
@@ -122,6 +136,12 @@ describe('clean', () => {
     expect(row(t, 'worktree', 'agent')).toBe('worktree agent in use — agy (pid 7) is running in it');
     for (const n of ['merged', 'squashed']) expect(pruned(t, n)).toBe(true);
     for (const n of ['local', 'dirty', 'busy', 'agent']) expect(pruned(t, n)).toBe(false);
+    expect(pruned(t, 'pr')).toBe(true);
+    expect(pruned(t, 'merged') && row(t, 'worktree', 'merged')).toBeUndefined();
+    expect(row(t, 'worktree', 'local')).toBe('worktree local 1 commit not in origin/main');
+    expect(row(t, 'worktree', 'pr-more')).toBe('worktree pr-more 1 commit not in origin/main');
+    expect(row(t, 'worktree', 'dirty')).toBe('worktree dirty 1 uncommitted: scratch');
+    expect(row(t, 'wt env', '2')).toBe('wt env 2 of deleted repos lost-1, lost-2');
     expect(row(t, 'orphan dir', 'orphan')).toStartWith('orphan dir orphan not a git worktree,');
     expect(row(t, 'wt env', 'ghost')).toStartWith('wt env ghost worktree gone');
     expect(row(t, 'derived', 'Stale-abc')).toBeDefined();
@@ -151,11 +171,13 @@ describe('clean', () => {
 
   test('--yes removes the merged worktrees and leftovers, keeps the rest, and leaves no lock', async () => {
     expect(await clean(['--yes', '--no-fetch', '--min-age=0s'], r, io(), facts)).toBe(0);
-    for (const gone of ['merged', 'squashed', 'orphan']) expect(existsSync(wtDir(r, gone))).toBe(false);
-    for (const kept of ['local', 'busy', 'agent']) expect(existsSync(wtDir(r, kept))).toBe(true);
+    for (const gone of ['merged', 'squashed', 'orphan', 'pr']) expect(existsSync(wtDir(r, gone))).toBe(false);
+    for (const kept of ['local', 'busy', 'agent', 'pr-more']) expect(existsSync(wtDir(r, kept))).toBe(true);
     const branches = git(r, 'for-each-ref', '--format=%(refname:short)', 'refs/heads');
-    expect(branches.split('\n').sort()).toEqual(['agent', 'busy', 'local', 'main']);
-    expect(existsSync(join(home, 'ghost'))).toBe(false);
+    expect(branches.split('\n').sort()).toEqual(['agent', 'busy', 'local', 'main', 'pr-more']);
+    for (const gone of ['ghost', 'lost-1', 'lost-2']) expect(existsSync(join(home, gone))).toBe(false);
+    expect(existsSync(join(home, 'away'))).toBe(true);
+    expect(readFileSync(join(home, 'repos'), 'utf8')).toBe(`${r}\n`);
     expect(existsSync(facts.derived![0].dir)).toBe(false);
     expect(existsSync(facts.derived![1].dir)).toBe(true);
     expect(locks()).toEqual([]);
@@ -335,6 +357,7 @@ describe('discovery', () => {
 
   test('ls --json gives each worktree with its environment, or none', () => {
     const { r, p } = foreign('disc-json');
+    mkdirSync(join(r, 'x/.git'), { recursive: true });
     const st = join(process.env.WT_HOME!, 'disc-json-env');
     mkdirSync(st, { recursive: true });
     for (const [k, v] of [['repo', r], ['path', `${r}/x`], ['profiles', 'code'], ['setup', '0'], ['asleep', '1700000000']]) writeFileSync(join(st, k), `${v}\n`);

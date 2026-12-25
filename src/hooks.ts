@@ -4,7 +4,7 @@ import { CORE, SELF, WT_HOME } from './env.ts';
 import { summary } from './inspect.ts';
 import { defaultRepo, profileFor } from './profile.ts';
 import { get, touch } from './state.ts';
-import { cmdDown, stopWorktree } from './up.ts';
+import { cmdDown, purge, stopWorktree } from './up.ts';
 import { capture, die, out, stamp } from './util.ts';
 import { resolve, worktreeAt, type Wt } from './worktree.ts';
 import { idleMinutes } from './idle.ts';
@@ -74,6 +74,11 @@ export function hookRemove(raw: string) {
   const json = payload(raw);
   const p = field(json, 'worktree_path', 'path', 'worktreePath');
   const n = field(json, 'worktree_name', 'name');
+  // whoever deleted the folder first left its environment behind
+  if (p && !existsSync(p)) {
+    purge(p);
+    return 0;
+  }
   const w = p ? worktreeAt(p) : n ? resolve(n) : undefined;
   if (!w || !existsSync(w.path)) return 0;
   // removal refuses uncommitted work and keeps an unmerged branch; pre-remove purges the environment

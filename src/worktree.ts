@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve as absolute } from 'node:path';
 import { WT_DIR, WT_HOME } from './env.ts';
 import { registry } from './profile.ts';
@@ -44,6 +44,9 @@ export function repoHere(cwd = process.cwd()) {
 
 export const wtPath = (repo: string, name: string) => join(repo, WT_DIR, name);
 
+// an environment's worktree is gone once its folder is no longer a checkout
+export const isGone = (n: string) => !existsSync(join(get(n, 'path') || wtPath(get(n, 'repo'), n), '.git'));
+
 // the linked worktree containing a path, wherever it lives
 export function worktreeAt(p: string): Wt | undefined {
   if (!existsSync(p)) return;
@@ -66,12 +69,23 @@ export function checkoutAt(p: string): Wt | undefined {
   }
 }
 
+const savedPaths = () => names().map((name) => ({ name, repo: get(name, 'repo'), path: get(name, 'path') }));
+
+// git keeps a folder per linked worktree; a .git that is a file says nothing about them
+const mayHaveWorktrees = (repo: string) =>
+  statSync(join(repo, '.git'), { throwIfNoEntry: false })?.isFile() || [join(repo, '.git/worktrees'), join(repo, 'worktrees')].some((d) => existsSync(d));
+
+// the linked worktrees of several repos, reading the saved environments once
+export function allWorktrees(repos: string[]) {
+  const saved = savedPaths();
+  return repos.filter(mayHaveWorktrees).flatMap((r) => worktreesOf(r, saved));
+}
+
 // git lists the main checkout first; a profile's base checkout and dev-client builder are wt's
 // own, not the user's
-export function worktreesOf(repo: string): Wt[] {
+export function worktreesOf(repo: string, saved = savedPaths()): Wt[] {
   const own = registry.flatMap((p) => [p.base, p.mobile?.builder]).filter((b): b is string => !!b).map(canonical);
   const entries = gitWorktrees(repo).slice(1).filter((e) => !own.includes(e.path));
-  const saved = names().map((name) => ({ name, repo: get(name, 'repo'), path: get(name, 'path') }));
   // a directory named after the repo, as codex lays worktrees out, takes its parent's name
   const dirName = (p: string) => (basename(p) === basename(repo) ? basename(dirname(p)) : basename(p)).replace(/[^a-zA-Z0-9_-]/g, '-');
   return entries.map((entry) => {
@@ -90,6 +104,15 @@ const listedRepos = () => (existsSync(REPOS) ? lines(readFileSync(REPOS, 'utf8')
 
 export function registerRepo(repo: string) {
   if (!listedRepos().includes(repo)) appendFileSync(REPOS, `${repo}\n`);
+}
+
+// drops the listed repos that are no longer there
+export function forgetGoneRepos() {
+  const all = listedRepos();
+  const kept = [...new Set(all)].filter((r) => existsSync(r) || r.startsWith('/Volumes/'));
+  if (kept.length === all.length) return;
+  writeFileSync(`${REPOS}.new`, kept.map((r) => `${r}\n`).join(''));
+  renameSync(`${REPOS}.new`, REPOS);
 }
 
 // every repo wt has run in, has a profile for, or keeps an environment of

@@ -15,6 +15,7 @@ import {
   mergedProfiles,
   profileFor,
   profileNames,
+  registry,
   servicesOf,
   shareable,
   worktreePorts,
@@ -24,7 +25,7 @@ import { fwdEnv, loginShell, startRun, words } from './runs.ts';
 import { startShare } from './share.ts';
 import { listening, slotFor } from './slots.ts';
 import { del, get, lock, names, put, runningUp, touch, unlock } from './state.ts';
-import { newWindow, target, winState } from './tmux.ts';
+import { newWindow, sessions, target, winState } from './tmux.ts';
 import { buildDependencies } from './turbo.ts';
 import { capture, die, now, ok, run, say, shq, sleep, tee, trash } from './util.ts';
 import { canonical, findWorktree, repoHere, resolve, worktreeAt, type Wt } from './worktree.ts';
@@ -222,26 +223,39 @@ export function cmdDown(name?: string, quiet = false) {
 // the environment whose worktree is at path
 const stateAt = (path: string) => names().find((n) => get(n, 'path') && canonical(get(n, 'path')) === canonical(path));
 
+interface Place {
+  path: string;
+  // the worktree's environment
+  name?: string;
+}
+
 // stops what runs in the worktree at path: the tmux session of its environment n and the
 // processes agents left behind
-export function stopWorktree(path: string, n?: string) {
+export const stopWorktree = (path: string, n?: string) => stopWorktrees([{ path, name: n }]);
+
+function stopWorktrees(ws: Place[]) {
   // wt's own processes are told apart only while their tmux session is there
   const own = new Set(readProcs().filter((p) => p.own).map((p) => p.pid));
-  if (n) capture('tmux', ['kill-session', '-t', target(n)]);
-  stopLeftovers([path], readProcs().map((p) => ({ ...p, own: p.own || own.has(p.pid) })));
+  const live = sessions();
+  for (const { name } of ws) if (name && live.has(name)) capture('tmux', ['kill-session', '-t', target(name)]);
+  stopLeftovers(ws.map((w) => w.path), readProcs().map((p) => ({ ...p, own: p.own || own.has(p.pid) })));
 }
 
 // everything wt owns for the worktree at path: tmux session, processes, simulator, avd,
 // DerivedData, state. n names its environment when the state predates saved paths
-export function purge(path: string, n = stateAt(path)) {
-  if (!isAbsolute(path)) die('purge needs an absolute worktree path');
-  remoteForget(path);
-  stopWorktree(path, n);
-  const paths = n ? purgeDevices(n) : [];
-  for (const d of derivedData()) if (d.workspace.startsWith(`${path}/`)) paths.push(d.dir);
+export const purge = (path: string, n = stateAt(path)) => purgeAll([{ path, name: n }]);
+
+// purge for any number of worktrees, looking at the machine's processes and builds once
+export function purgeAll(ws: Place[]) {
+  if (!ws.length) return;
+  if (ws.some((w) => !isAbsolute(w.path))) die('purge needs an absolute worktree path');
+  for (const w of ws) remoteForget(w.path);
+  stopWorktrees(ws);
+  const envs = ws.flatMap((w) => w.name ?? []);
+  const paths = envs.flatMap(purgeDevices);
+  for (const d of derivedData()) if (ws.some((w) => d.workspace.startsWith(`${w.path}/`))) paths.push(d.dir);
   trash(paths);
-  if (!n) return;
-  const repo = get(n, 'repo');
-  rmSync(join(WT_HOME, n), { recursive: true, force: true });
-  if (repo) baseSync(profileFor(repo));
+  const repos = new Set(envs.map((n) => get(n, 'repo')));
+  for (const n of envs) rmSync(join(WT_HOME, n), { recursive: true, force: true });
+  for (const rp of registry) if (rp.repo && repos.has(rp.repo)) baseSync(rp);
 }

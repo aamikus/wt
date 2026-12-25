@@ -5,9 +5,9 @@ import { appWindow, basePorts, profileFor, registry, servicesOf, shareable, work
 import { words } from './runs.ts';
 import { listening, listenPorts, type Listening } from './slots.ts';
 import { get, names, runningUp } from './state.ts';
-import { sessAlive, winState } from './tmux.ts';
+import { sessAlive, sessions, winState } from './tmux.ts';
 import { out } from './util.ts';
-import { canonical, knownRepos, worktreesOf, wtPath } from './worktree.ts';
+import { allWorktrees, canonical, isGone, knownRepos, wtPath } from './worktree.ts';
 
 export interface ServiceState {
   name: string;
@@ -23,7 +23,7 @@ export interface ServiceState {
 // a worktree's services with their state, and the simulator and emulator. device names the
 // state a device is in, defaulting to the worktree's name
 export function serviceStates(n: string, isListening: Listening = listening, device: (kind: string) => string = () => n) {
-  const rp = profileFor(get(n, 'repo'), get(n, 'path') || get(n, 'repo'));
+  const rp = profileFor(get(n, 'repo'), get(n, 'path') || get(n, 'repo'), n);
   const k = get(n, 'slot');
   const own = words(get(n, 'own'));
   const shared = shareable(rp, Object.keys(rp.services));
@@ -150,8 +150,11 @@ export function lsData() {
   const sims = simDevices();
   const ports = listenPorts();
   const avds = runningAvds();
-  const found = knownRepos().flatMap(worktreesOf);
-  const worktrees: WorktreeEntry[] = names().map((n) => {
+  const found = allWorktrees(knownRepos());
+  const live = sessions();
+  // one that still runs is listed even without its worktree
+  const gone = new Set(names().filter((n) => isGone(n) && !live.has(n)));
+  const worktrees: WorktreeEntry[] = names().filter((n) => !gone.has(n)).map((n) => {
     const u = get(n, 'sim');
     const device = (kind: string) =>
       kind === 'sim' ? (u ? simState(u, sims).toLowerCase() : 'off') : avds.includes(n) ? 'booted' : 'off';
@@ -188,7 +191,7 @@ export function lsData() {
       sharedBy: names().filter((n) => get(n, 'repo') === rp.repo && get(n, 'shares')).length,
     });
   }
-  return { worktrees, bases };
+  return { worktrees, bases, gone: gone.size };
 }
 
 const clock = (t: number) => new Date(t * 1000).toTimeString().slice(0, 5);
@@ -217,5 +220,6 @@ export function cmdLs(args: string[]) {
   }
   const tty = !!process.stdout.isTTY;
   out(table(rows, tty ? process.stdout.columns : Infinity, tty));
+  if (data.gone) out(`\n${data.gone} environment${data.gone > 1 ? 's' : ''} of deleted worktrees not listed; wt clean --yes in their repo removes them, in any repo when theirs is gone too\n`);
   return 0;
 }

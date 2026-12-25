@@ -13,6 +13,7 @@ import { Die, now, shq } from '../src/util.ts';
 import { idleMinutes, tick } from '../src/idle.ts';
 import { foreignDeps } from '../src/devices.ts';
 import { purge } from '../src/up.ts';
+import { hookRemove } from '../src/hooks.ts';
 import { counterpart } from '../src/remote.ts';
 import { table } from '../src/inspect.ts';
 import { readSessions, sessionAt, sessionDirs } from '../src/claude.ts';
@@ -258,6 +259,16 @@ describe('purge', () => {
     purge(join(root, 'a/fix-ci'));
     expect(existsSync(join(WT_HOME, 'fix-ci'))).toBe(false);
     expect(() => purge('fix-ci')).toThrow(Die);
+  });
+});
+
+describe('remove hook', () => {
+  test('drops the environment of a folder that was deleted before the hook ran', () => {
+    const path = join(tmpdir(), 'wt-no-such-repo/.worktrees/late');
+    put('late', 'path', path);
+    put('late', 'repo', join(tmpdir(), 'wt-no-such-repo'));
+    expect(hookRemove(JSON.stringify({ worktree_path: path }))).toBe(0);
+    expect(existsSync(join(WT_HOME, 'late'))).toBe(false);
   });
 });
 

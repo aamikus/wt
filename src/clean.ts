@@ -8,8 +8,9 @@ import { derivedData } from './devices.ts';
 import { readProcs, under, using, type Proc } from './procs.ts';
 import { profileFor, registry } from './profile.ts';
 import { get, names } from './state.ts';
-import { purge } from './up.ts';
-import { capture, trash } from './util.ts';
+import { purgeAll } from './up.ts';
+import { capture, lines, trash } from './util.ts';
+import { forgetGoneRepos, isGone, wtPath } from './worktree.ts';
 
 export interface Io {
   out(s: string): void;
@@ -22,6 +23,14 @@ export interface Facts {
   // undefined when the session files could not be read
   sessions: Session[] | undefined;
   derived: { dir: string; workspace: string }[];
+  // a branch's merged pull requests, undefined when GitHub cannot be asked
+  prs: (branch: string) => Pr[] | undefined;
+}
+
+interface Pr {
+  number: number;
+  headRefOid: string;
+  mergedAt: string;
 }
 
 // a lock under this reason is clean's own, so a run that died holding it can be undone
@@ -40,7 +49,18 @@ const USAGE = `usage: wt clean [<name>...] [--yes] [--force] [--no-fetch] [--min
 a worktree is in use while a program wt did not start runs in it, or while a Claude desktop
 session that is not archived sits in it or wrote its branch. in-use worktrees are locked while
 ${CORE} prunes, so they stay, and so does one that git worktree lock already holds.
+
+a worktree also goes once a pull request with exactly its commits was merged --min-age ago. one
+with uncommitted changes or commits found nowhere else always stays, and the report says why.
 `;
+
+const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
+
+// an age as wtcore takes it, in ms; its default is a day
+function ageMs(s: string) {
+  const [, n, unit] = /^(\d+)([smhdw])$/.exec(s) ?? ['', '1', 'd'];
+  return Number(n) * UNITS[unit] * 1000;
+}
 
 interface WtRow {
   path: string;
@@ -99,7 +119,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
   const core = (...a: string[]) => {
     const r = capture(CORE, a, { cwd: root });
     io.out(r.stderr + r.stdout);
-    return r.code;
+    return { code: r.code, text: r.stderr + r.stdout };
   };
   const wts = worktrees(root);
 
@@ -110,7 +130,7 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     for (const t of targets) {
       const name = t.replace(/\/$/, '');
       const w = wts.find((x) => basename(x.path) === name);
-      if (core('remove', w?.path ?? name, '--foreground', ...(force ? ['--force', '-D'] : []))) code = 1;
+      if (core('remove', w?.path ?? name, '--foreground', ...(force ? ['--force', '-D'] : [])).code) code = 1;
     }
     return code;
   }
@@ -135,14 +155,52 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     if (s) return `session "${s.title}" is not archived`;
   }
 
+  const origin = git('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD').stdout.trim() || 'HEAD';
+  const github = git('remote', 'get-url', 'origin').stdout.includes('github.com');
+  let asked = true;
+  const prs = given.prs ?? ((branch: string): Pr[] | undefined => {
+    if (!github) return [];
+    const r = capture('gh', ['pr', 'list', '--state', 'merged', '--head', branch, '--json', 'number,headRefOid,mergedAt'], { cwd: root });
+    return r.code ? undefined : (JSON.parse(r.stdout) as Pr[]);
+  });
+
+  // why a worktree nobody uses stays although prune passed it by; one whose pull request was
+  // merged goes here
+  function stays(w: WtRow, head: string) {
+    const dirty = lines(git('-C', w.path, 'status', '--porcelain').stdout);
+    if (dirty.length) return `${dirty.length} uncommitted: ${dirty.slice(0, 3).map((l) => l.slice(3)).join(', ')}${dirty.length > 3 ? ', …' : ''}`;
+    const merged = w.branch && asked ? prs(w.branch) : [];
+    if (!merged) {
+      asked = false;
+      io.err('wt clean: GitHub cannot be asked for merged pull requests (gh), so their worktrees stay\n');
+    }
+    const pr = merged?.find((p) => p.headRefOid === head);
+    if (pr && Date.now() - Date.parse(pr.mergedAt) >= ageMs(minAge)) {
+      if (apply) return core('remove', w.path, '--foreground', '-D').code ? `#${pr.number} was merged, but removing it failed` : undefined;
+      io.out(`○ ${w.branch} — #${pr.number} was merged\n`);
+      return;
+    }
+    if (pr) return `#${pr.number} was merged less than ${minAge || '1d'} ago`;
+    const ahead = git('rev-list', '--count', `${origin}..${head}`).stdout.trim();
+    return `${ahead} commit${ahead === '1' ? '' : 's'} not in ${origin}${w.branch ? '' : ', on a detached HEAD'}`;
+  }
+
   const staying: Row[] = [];
   const locked: string[] = [];
+  const idle: WtRow[] = [];
   for (const w of wts) {
     if (w.prunable) continue;
     if (w.lock?.startsWith(LOCK)) git('worktree', 'unlock', w.path);
-    else if (w.lock !== undefined) continue;
+    else if (w.lock !== undefined) {
+      // wt's own checkouts are no one's to clean
+      if (!w.lock.startsWith('wt ')) staying.push(['worktree', basename(w.path), `locked${w.lock ? ` — ${w.lock}` : ''}`]);
+      continue;
+    }
     const why = inUse(w.path, w.branch);
-    if (!why) continue;
+    if (!why) {
+      idle.push(w);
+      continue;
+    }
     staying.push(['worktree', basename(w.path), `in use — ${why}`]);
     if (!git('worktree', 'lock', '--reason', `${LOCK} — ${why}`, w.path).code) locked.push(w.path);
   }
@@ -167,13 +225,26 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     }
   }
 
-  // this repo's wt environments whose worktree is already gone
-  for (const n of names()) {
-    const p = get(n, 'path') || join(wtdir, n);
-    if (existsSync(p) || get(n, 'repo') !== root || finalPurge.some((w) => w.path === p)) continue;
+  // wt environments whose worktree is already gone: this repo's, and those of repos that are gone
+  // too, which no run of their own would reach. an unmounted volume is not gone
+  const homeless: string[] = [];
+  for (const n of names().sort()) {
+    const repo = get(n, 'repo');
+    if (!repo || !isGone(n)) continue;
+    const p = get(n, 'path') || wtPath(repo, n);
+    if (repo === root) {
+      const known = finalPurge.find((w) => w.path === p);
+      if (known) {
+        known.name = n;
+        continue;
+      }
+      if (inUse(p, '')) continue;
+      going.push(['wt env', n, 'worktree gone, tmux session, simulator and emulator go too']);
+    } else if (existsSync(repo) || repo.startsWith('/Volumes/')) continue;
+    else homeless.push(n);
     finalPurge.push({ path: p, name: n });
-    going.push(['wt env', n, 'worktree gone, tmux session, simulator and emulator go too']);
   }
+  if (homeless.length) going.push(['wt env', `${homeless.length} of deleted repos`, `${homeless.slice(0, 3).join(', ')}${homeless.length > 3 ? ', …' : ''}`]);
 
   // DerivedData whose workspace no longer exists, except a builder's, which is its incremental
   // build cache whether or not its workspace is there between builds
@@ -212,14 +283,25 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
   };
 
   io.out(apply ? `\n${bold}applying${off}\n\n` : `\n${bold}dry run — nothing will change${off}\n\n`);
-  section('keeping (untouched)', green, staying);
   io.out(`${red}${bold}merged worktrees and branches (${CORE} step prune)${off}\n`);
+  let pruned = '';
   try {
-    core('step', 'prune', apply ? '--foreground' : '--dry-run', ...(minAge ? [`--min-age=${minAge}`] : []));
+    pruned = core('step', 'prune', apply ? '--foreground' : '--dry-run', ...(minAge ? [`--min-age=${minAge}`] : [])).text;
   } finally {
     for (const p of locked) git('worktree', 'unlock', p);
   }
+  // the worktrees prune's own lines name, as going or as too young, by branch or by commit
+  const named = lines(pruned).flatMap((l) => /^○ (?:Skipped )?(?:\(detached (\w+)\)|(\S+)) /.exec(l) ?? []);
+  for (const w of idle) {
+    if (!existsSync(w.path)) continue;
+    const head = git('-C', w.path, 'rev-parse', 'HEAD').stdout.trim();
+    if (named.some((n) => n && (w.branch ? n === w.branch : head.startsWith(n)))) continue;
+    const why = stays(w, head);
+    if (!why) continue;
+    staying.push(['worktree', basename(w.path), why]);
+  }
   io.out('\n');
+  section('keeping (untouched)', green, staying);
   section('leftovers', red, going);
 
   if (!apply) {
@@ -227,7 +309,8 @@ export async function clean(args: string[], cwd: string, io: Io, given: Partial<
     return 0;
   }
   // purge first: DerivedData is matched by the worktree path before the dir moves away
-  for (const w of finalPurge) purge(w.path, w.name);
+  purgeAll(finalPurge);
+  forgetGoneRepos();
   if (finalLeftovers.length) {
     const t = trash(finalLeftovers, 'wt-clean');
     io.out(`removed ${finalLeftovers.length} leftover(s), ${t} deleting in the background\n`);

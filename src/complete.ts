@@ -1,7 +1,7 @@
 import { profileFor, profileNames, shareable } from './profile.ts';
 import { SHELLS } from './shell.ts';
 import { out } from './util.ts';
-import { knownRepos, repoHere, worktreeAt, worktreesOf, type Wt } from './worktree.ts';
+import { allWorktrees, knownRepos, repoHere, worktreeAt, type Wt } from './worktree.ts';
 
 const COMMANDS = ['up', 'down', 'ls', 'path', 'cd', 'attach', 'logs', 'restart', 'open', 'build', 'remote', 'clean', 'shell-init'];
 
@@ -13,7 +13,7 @@ export function completions(args: string[], cwd = process.cwd()) {
   if (!cmd) return COMMANDS;
   const here = worktreeAt(cwd);
   const repo = here?.repo ?? repoHere(cwd);
-  const all = (repo ? [repo] : knownRepos()).flatMap(worktreesOf);
+  const all = allWorktrees(repo ? [repo] : knownRepos());
   const label = (w: Wt) => w.branch || w.name;
   const target = all.find((w) => rest.includes(label(w)) || rest.includes(w.name));
   const w = target ?? here;

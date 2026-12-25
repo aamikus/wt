@@ -99,9 +99,10 @@ export function loadProfiles(dir = REPOS_DIR, candidates = knownRepos()) {
   }
 }
 
-export const profileFor = (repo: string, path = repo) => {
+// n names the path's environment when the caller knows it, which saves looking through them all
+export const profileFor = (repo: string, path = repo, n?: string) => {
   const profile = registry.find((p) => p.repo === repo) ?? generic;
-  return discoverApps(profile, path);
+  return discoverApps(profile, path, n);
 };
 
 // the port-block offset key of a service
@@ -111,10 +112,10 @@ export const offsetKey = (name: string, s: Service) => s.pkg ?? `service:${name}
 // window; in a turbo repo a configured package without a web server joins the shared turbo run
 // instead. a service without a port of its own that listens takes one from the slot's port block,
 // at an offset kept stable per worktree
-function discoverApps(profile: RepoProfile, path: string): RepoProfile {
+function discoverApps(profile: RepoProfile, path: string, n?: string): RepoProfile {
   const services: Record<string, Service> = { ...profile.services };
   const profiles = { ...profile.profiles };
-  const state = names().find((n) => get(n, 'path') && canonical(get(n, 'path')) === canonical(path));
+  const state = n ?? names().find((n) => get(n, 'path') && canonical(get(n, 'path')) === canonical(path));
   const offsets: Record<string, number> = JSON.parse(state ? get(state, 'ports') || '{}' : '{}');
   const blockPort = (name: string, s: Service): Service => {
     const offset = (offsets[offsetKey(name, s)] ??= Math.max(-1, ...Object.values(offsets)) + 1);

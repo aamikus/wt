@@ -1,4 +1,4 @@
-import { capture, ok } from './util.ts';
+import { capture, lines, ok } from './util.ts';
 import type { Wt } from './worktree.ts';
 
 // sessions carry a prefix, so wt never touches one the user named after the same directory
@@ -6,6 +6,10 @@ export const session = (n: string) => `wt-${n}`;
 export const target = (n: string, win?: string) => `=${session(n)}${win ? `:${win}` : ''}`;
 
 export const sessAlive = (n: string) => ok('tmux', ['has-session', '-t', target(n)]);
+
+// the environments with a session, by name
+export const sessions = () =>
+  new Set(lines(capture('tmux', ['list-sessions', '-F', '#{session_name}']).stdout).filter((s) => s.startsWith(session(''))).map((s) => s.slice(session('').length)));
 
 // someone has the session open in a terminal
 export const attached = (n: string) => Number(capture('tmux', ['display-message', '-p', '-t', target(n), '#{session_attached}']).stdout.trim()) > 0;
