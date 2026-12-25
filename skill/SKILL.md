@@ -1,6 +1,6 @@
 ---
 name: wt
-description: Runs and inspects per-worktree dev environments with the wt CLI. Use when working in a git checkout or worktree and you need dependencies installed, a dev server running, a service's port or logs, or a restart. Use wt instead of running install or dev-server commands yourself.
+description: "Runs per-worktree dev environments. Use in a git checkout to install dependencies, run or restart a dev server, or find a service's port or logs, instead of running those commands yourself."
 ---
 
 # wt
