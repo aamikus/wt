@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeEnv } from '../src/envfiles.ts';
@@ -247,6 +247,18 @@ describe('misc', () => {
     expect(code).toBe(1);
     expect(err).toContain('no profile has a dev client');
   }, 30000);
+
+  test("the launcher ignores the current folder's .env files", () => {
+    const cwd = tmp();
+    writeFileSync(join(cwd, '.env.local'), 'SHELL=/bin/fish\n');
+    const env = { ...process.env };
+    delete env.SHELL;
+    // bun skips .env.local under the NODE_ENV=test that bun test sets.
+    delete env.NODE_ENV;
+    const r = spawnSync(join(import.meta.dir, '..', 'wt'), ['shell-init'], { cwd, env, encoding: 'utf8' });
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('wt shell-init <');
+  });
 });
 
 describe('purge', () => {

@@ -3,4 +3,5 @@
 self=$(readlink -f "$0")
 bun=${WT_BUN:-$HOME/.bun/bin/bun}
 [ -x "$bun" ] || bun=bun
-WT_SELF=$self exec "$bun" "$(dirname "$self")/src/main.ts" "$@"
+# keeps the current folder's .env files out of every service; bun before 1.3.3 ignores --no-env-file.
+WT_SELF=$self exec "$bun" --env-file=/dev/null "$(dirname "$self")/src/main.ts" "$@"
